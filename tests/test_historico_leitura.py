@@ -84,3 +84,42 @@ def test_arquivo_real_19_11():
     assert dia.pesos["CAPITAL"]["11"] == pytest.approx(11784.066, rel=1e-3)
     assert ("INTERIOR", ("39", "434", "447"), "TRUCK") in [
         (c.regiao, c.lojas, c.veiculo) for c in dia.carros]
+
+
+def _escrever_linha(ws, linha, coluna, valores):
+    for j, v in enumerate(valores, start=coluna):
+        ws.cell(row=linha, column=j, value=v)
+
+
+def test_varios_blocos_de_cabecalho_a_esquerda(fabrica_dia):
+    arq = fabrica_dia("d.xlsx", cap=[([11], "3."), ([16, 19], "1.")], peso_cap=[])
+    wb = openpyxl.load_workbook(arq)
+    ws = wb["ROTAS_CAP"]
+    cab = ["1ª ENTREGA ", "2ª ENTREGA ", "3ª ENTREGA", "4ª ENTREGA"]
+    # tabela da direita com cabeçalho em linha mais baixa: não pode encerrar o bloco da esquerda
+    _escrever_linha(ws, LINHA_CABECALHO_ROTA + 3, COLUNA_TABELA_DIREITA, cab + ["VEICULO "])
+    _escrever_linha(ws, LINHA_CABECALHO_ROTA + 3, 2, [])
+    _escrever_linha(ws, LINHA_CABECALHO_ROTA + 4, 2, [20, 21])
+    ws.cell(row=LINHA_CABECALHO_ROTA + 4, column=8, value="2.")
+    # segundo bloco à esquerda, com cabeçalho próprio
+    _escrever_linha(ws, LINHA_CABECALHO_ROTA + 6, 2, cab + ["SEPARAÇÃO", "DATA", "VEICULO "])
+    _escrever_linha(ws, LINHA_CABECALHO_ROTA + 7, 2, [439, 457])
+    ws.cell(row=LINHA_CABECALHO_ROTA + 7, column=8, value="TOCO")
+    wb.save(arq)
+    carros = ler_arquivo_historico(arq).carros
+    assert [(c.lojas, c.veiculo) for c in carros] == [
+        (("11",), "TRUCK"), (("16", "19"), "3/4"), (("20", "21"), "TOCO"), (("439", "457"), "TOCO")]
+
+
+def test_duas_abas_rota_e_peso_na_mesma_regiao(fabrica_dia):
+    arq = fabrica_dia("d.xlsx", cap=[([11], "3.")], peso_cap=[("11 - A", 100.0, "HOJE")])
+    wb = openpyxl.load_workbook(arq)
+    outra = wb.copy_worksheet(wb["ROTAS_CAP"])
+    outra.title = "ROTAS_CAP2"
+    outra.cell(row=LINHA_CABECALHO_ROTA + 1, column=2, value=16)
+    outro_peso = wb.copy_worksheet(wb["PESO_CAP"])
+    outro_peso.title = "PESO_CAP2"
+    wb.save(arq)
+    dia = ler_arquivo_historico(arq)
+    assert [c.lojas for c in dia.carros] == [("11",), ("16",)]
+    assert dia.pesos["CAPITAL"]["11"] == pytest.approx(200.0)

@@ -65,7 +65,8 @@ def _ler_carros(linhas: list, regiao: str) -> list[CarroHistorico]:
             continue
         col_veic = next(j for j in range(fim + 1, len(linhas[i])) if "VEIC" in _texto(linhas[i][j]))
         for linha in linhas[i + 1:]:
-            if _colunas_entrega(linha):
+            outro = _colunas_entrega(linha)
+            if outro and outro[0] == esquerda:
                 break
             lojas = tuple(l for l in (normalizar_loja(c) for c in linha[ini:fim + 1]) if l)
             if lojas:
@@ -102,17 +103,17 @@ def ler_arquivo_historico(caminho: str) -> DiaHistorico:
     """Lê um arquivo diário de rotas (abas ROTA* e PESO*). Levanta ValueError sem aba ROTA."""
     wb = openpyxl.load_workbook(caminho, data_only=True, read_only=True)
     try:
-        abas_rota: dict[str, str] = {}
-        abas_peso: dict[str, str] = {}
+        abas_rota: dict[str, list[str]] = {"CAPITAL": [], "INTERIOR": []}
+        abas_peso: dict[str, list[str]] = {"CAPITAL": [], "INTERIOR": []}
         for nome in wb.sheetnames:
             nome_up = nome.upper()
             if nome_up.startswith("ROTA"):
-                abas_rota["INTERIOR" if "INT" in nome_up else "CAPITAL"] = nome
-            elif nome_up == "PESO_CAP":
-                abas_peso["CAPITAL"] = nome
-            elif nome_up in ("PESO__INT", "PESO_INT"):
-                abas_peso["INTERIOR"] = nome
-        if not abas_rota:
+                abas_rota["INTERIOR" if "INT" in nome_up else "CAPITAL"].append(nome)
+            elif nome_up.startswith("PESO_CAP"):
+                abas_peso["CAPITAL"].append(nome)
+            elif nome_up.startswith("PESO") and "INT" in nome_up:
+                abas_peso["INTERIOR"].append(nome)
+        if not (abas_rota["CAPITAL"] or abas_rota["INTERIOR"]):
             raise ValueError(f"nenhuma aba ROTA reconhecida em {os.path.basename(caminho)}")
 
         def linhas_de(nome):
@@ -122,12 +123,15 @@ def ler_arquivo_historico(caminho: str) -> DiaHistorico:
         pesos: dict[str, dict[str, float]] = {}
         geracao: dict[str, dict[str, str]] = {}
         for regiao in ("CAPITAL", "INTERIOR"):
-            if regiao in abas_rota:
-                carros += _ler_carros(linhas_de(abas_rota[regiao]), regiao)
-            if regiao in abas_peso:
-                pesos[regiao], geracao[regiao] = _ler_pesos(linhas_de(abas_peso[regiao]))
-            else:
-                pesos[regiao], geracao[regiao] = {}, {}
+            for nome in abas_rota[regiao]:
+                carros += _ler_carros(linhas_de(nome), regiao)
+            pesos[regiao], geracao[regiao] = {}, {}
+            for nome in abas_peso[regiao]:
+                p, g = _ler_pesos(linhas_de(nome))
+                for loja, peso in p.items():
+                    pesos[regiao][loja] = pesos[regiao].get(loja, 0.0) + peso
+                for loja, ger in g.items():
+                    geracao[regiao].setdefault(loja, ger)
         return DiaHistorico(os.path.basename(caminho), carros, pesos, geracao)
     finally:
         wb.close()
