@@ -34,9 +34,9 @@ def ambiente(tmp_path, fabrica_dia):
 
     pasta = tmp_path / "Rotas"
     pasta.mkdir()
-    for n in ("01-11", "02-11"):
+    for k, n in enumerate(("01-11", "02-11")):     # conteúdos diferentes (dias idênticos contam 1 vez)
         fabrica_dia(f"Rotas dia {n}.xlsx", cap=[([11, 502], "2.")],
-                    peso_cap=[("11 - X", 8000.0, "HOJE"), ("502 - Y", 1000.0, "HOJE")])
+                    peso_cap=[("11 - X", 8000.0 + k, "HOJE"), ("502 - Y", 1000.0, "HOJE")])
         shutil.move(tmp_path / f"Rotas dia {n}.xlsx", pasta / f"Rotas dia {n}.xlsx")
 
     modelo = tmp_path / "Modelo_Rotas.xlsx"
@@ -80,3 +80,15 @@ def test_modelo_ausente_retorna_false(capsys, ambiente):
     assert automacao.executar_roteirizacao(**ambiente) is False
     saida = capsys.readouterr().out
     assert "Modelo_Rotas.xlsx" in saida and "Traceback" not in saida
+
+
+def test_historico_ignora_arquivo_do_dia_da_execucao(monkeypatch, ambiente):
+    chamadas = []
+    original = automacao.carregar_historico
+
+    def espia(*args, **kwargs):
+        chamadas.append(kwargs)
+        return original(*args, **kwargs)
+    monkeypatch.setattr(automacao, "carregar_historico", espia)
+    assert automacao.executar_roteirizacao(**ambiente) is True
+    assert chamadas and chamadas[0].get("ignorar_data") == DATA

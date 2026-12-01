@@ -13,8 +13,8 @@ def _dias_truck(fabrica_dia, pesos, codigo="3.", prefixo="T"):
 
 
 def test_conta_pares_por_regiao(fabrica_dia, tmp_path):
-    for i in range(2):
-        fabrica_dia(f"Rotas dia 0{i+1}-11.xlsx", cap=[([11, 502], "3.")], peso_cap=[])
+    for i in range(2):   # conteúdos diferentes: dias idênticos contariam uma vez só
+        fabrica_dia(f"Rotas dia 0{i+1}-11.xlsx", cap=[([11, 502], "3.")], peso_cap=[(11, 100 + i, "HOJE")])
     h = carregar_historico(str(tmp_path), None)
     assert h.freq("CAPITAL", "502", "11") == 2 and h.freq("INTERIOR", "11", "502") == 0
     assert h.tem_historico("CAPITAL", "11") and not h.tem_historico("CAPITAL", "99")
@@ -198,3 +198,46 @@ def test_cache_sem_permissao_de_escrita_avisa_e_segue(fabrica_dia, tmp_path, cap
     h = carregar_historico(str(tmp_path), str(cache))
     assert h.freq("CAPITAL", "11", "502") == 1
     assert "[AVISO] Não foi possível gravar o cache" in capsys.readouterr().out
+
+
+def test_dias_de_conteudo_identico_contam_uma_vez(fabrica_dia, tmp_path, capsys):
+    for n in ("01-11", "02-11"):
+        fabrica_dia(f"Rotas dia {n}.xlsx", cap=[([11, 502], "3.")], peso_cap=[(11, 100, "HOJE")])
+    fabrica_dia("Rotas dia 03-11.xlsx", cap=[([11, 502], "3."), ([7, 8], "3.")], peso_cap=[])
+    h = carregar_historico(str(tmp_path), None)
+    assert h.freq("CAPITAL", "11", "502") == 2
+    assert sorted(d.arquivo for d in h.dias) == ["Rotas dia 02-11.xlsx", "Rotas dia 03-11.xlsx"]
+    assert "[AVISO] Dias com conteúdo idêntico: Rotas dia 01-11.xlsx = Rotas dia 02-11.xlsx" in capsys.readouterr().out
+
+
+def test_ignorar_data_deixa_fora_o_arquivo_do_dia(fabrica_dia, tmp_path):
+    import datetime
+    fabrica_dia("Rotas dia 01-11.xlsx", cap=[([11, 502], "3.")], peso_cap=[])
+    fabrica_dia("Rotas dia 02-11 .xlsx", cap=[([11, 502], "3."), ([7, 8], "3.")], peso_cap=[])
+    h = carregar_historico(str(tmp_path), None, ignorar_data=datetime.date(2026, 11, 2))
+    assert [d.arquivo for d in h.dias] == ["Rotas dia 01-11.xlsx"] and h.freq("CAPITAL", "7", "8") == 0
+
+
+def test_ignorar_data_vale_antes_da_deduplicacao(fabrica_dia, tmp_path, capsys):
+    import datetime
+    for n in ("01-11", "02-11"):
+        fabrica_dia(f"Rotas dia {n}.xlsx", cap=[([11, 502], "3.")], peso_cap=[])
+    h = carregar_historico(str(tmp_path), None, ignorar_data=datetime.date(2026, 11, 2))
+    assert [d.arquivo for d in h.dias] == ["Rotas dia 01-11.xlsx"]
+    assert "idêntico" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("nome,esperado", [
+    ("Rotas dia 19-11  .xlsx", (2026, 11, 19)), ("Rotas_ 02-06.xlsx", (2026, 6, 2)),
+    ("Rotas dia 01-12.xlsx", (2026, 12, 1)), ("Rotas dia 31-12.xlsx", (2026, 12, 31)), ("Rotas dia 15-01.xlsx", (2026, 1, 15)),
+    ("Rotas dia 31-02.xlsx", None), ("sem data.xlsx", None)])
+def test_data_do_arquivo_infere_o_ano(nome, esperado):
+    import datetime
+    data = historico.data_do_arquivo(nome, hoje=datetime.date(2026, 12, 1))
+    assert (data and (data.year, data.month, data.day)) == esperado
+
+
+def test_data_do_arquivo_mes_futuro_e_do_ano_anterior():
+    import datetime
+    assert historico.data_do_arquivo("Rotas dia 05-12.xlsx", hoje=datetime.date(2027, 1, 3)) == datetime.date(2026, 12, 5)
+    assert historico.data_do_arquivo("Rotas dia 02-01.xlsx", hoje=datetime.date(2027, 1, 3)) == datetime.date(2027, 1, 2)

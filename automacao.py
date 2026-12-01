@@ -435,7 +435,7 @@ def executar_roteirizacao(
         itens = construir_itens(df_frios, base_enderecos)
 
         print(f"[INFO] Lendo histórico de rotas em '{pasta_rotas}'...")
-        hist = carregar_historico(pasta_rotas, caminho_cache)
+        hist = carregar_historico(pasta_rotas, caminho_cache, ignorar_data=data)
         faixas = calcular_faixas(hist)
         regras = Regras(hist, carregar_bloqueios(caminho_bloqueios), base_enderecos, faixas)
 

@@ -1,3 +1,4 @@
+import datetime
 import json
 import os
 import re
@@ -201,6 +202,46 @@ class Historico:
         return list(self._pesos.get((regiao, veiculo), []))
 
 
+_RE_DATA_ARQUIVO = re.compile(r"(\d{1,2})[-_ ]+(\d{1,2})")
+
+
+def data_do_arquivo(nome: str, hoje: datetime.date | None = None) -> datetime.date | None:
+    """Data do nome 'Rotas dia DD-MM ...', ou None. O ano não está no nome: meses maiores que
+    o mês de `hoje` são do ano anterior (em janeiro, '15-12' é de dezembro passado)."""
+    m = _RE_DATA_ARQUIVO.search(nome)
+    if not m:
+        return None
+    hoje = hoje or datetime.date.today()
+    dia, mes = int(m.group(1)), int(m.group(2))
+    ano = hoje.year - 1 if mes > hoje.month else hoje.year
+    try:
+        return datetime.date(ano, mes, dia)
+    except ValueError:
+        return None
+
+
+def assinatura_dia(dia: DiaHistorico) -> tuple:
+    """Assinatura do conteúdo do dia (carros e pesos), independente do nome do arquivo."""
+    carros = tuple(sorted((c.regiao, tuple(c.lojas), c.veiculo or "") for c in dia.carros))
+    pesos = tuple(sorted((r, l, round(float(p), 6)) for r, d in dia.pesos.items() for l, p in d.items()))
+    return carros, pesos
+
+
+def _sem_gemeos(dias: list[DiaHistorico]) -> list[DiaHistorico]:
+    """Um dia por conteúdo: o operador copia o arquivo de ontem antes de editar, e a cópia não
+    pode contar o mesmo carro duas vezes. Fica o arquivo de data mais recente no nome."""
+    hoje = datetime.date.today()
+    ordem = sorted(dias, key=lambda d: (data_do_arquivo(d.arquivo, hoje) or datetime.date.min, d.arquivo))
+    unicos: dict[tuple, DiaHistorico] = {}
+    for d in ordem:
+        sig = assinatura_dia(d)
+        if sig in unicos:
+            print(f"[AVISO] Dias com conteúdo idêntico: {unicos[sig].arquivo.strip()} = {d.arquivo.strip()}")
+        unicos[sig] = d
+    manter = {id(d) for d in unicos.values()}
+    return [d for d in dias if id(d) in manter]
+
+
 def _arquivo_ignorado(nome: str) -> bool:
     baixo = nome.lower()
     return nome.startswith("~$") or "copia" in baixo or "cópia" in baixo or "teste" in baixo
@@ -253,9 +294,21 @@ def _ler_dia(caminho: str) -> DiaHistorico:
     return dia
 
 
-def carregar_historico(pasta: str, caminho_cache: str | None, excluir: frozenset[str] = frozenset()) -> Historico:
+def carregar_historico(pasta: str, caminho_cache: str | None, excluir: frozenset[str] = frozenset(),
+                       ignorar_data: datetime.date | None = None) -> Historico:
     """Agrega os arquivos `pasta/*.xlsx` (sem recursão). O cache JSON evita reler arquivos
-    cujo mtime e tamanho não mudaram. `excluir` recebe basenames a deixar de fora."""
+    cujo mtime e tamanho não mudaram. `excluir` recebe basenames a deixar de fora;
+    `ignorar_data` deixa fora os arquivos cujo dia-mês no nome é essa data (o arquivo do
+    próprio dia costuma ser uma cópia de ontem ainda em edição). Dias de conteúdo idêntico
+    contam uma vez só (fica o de data mais recente)."""
+    def fora(nome: str) -> bool:
+        if nome in excluir:
+            return True
+        if ignorar_data is None:
+            return False
+        d = data_do_arquivo(nome, ignorar_data)
+        return d is not None and (d.day, d.month) == (ignorar_data.day, ignorar_data.month)
+
     antigo = _ler_cache(caminho_cache)
     novo: dict[str, dict] = {}
     dias: list[DiaHistorico] = []
@@ -274,7 +327,7 @@ def carregar_historico(pasta: str, caminho_cache: str | None, excluir: frozenset
         else:
             entrada = None
         if entrada is None:
-            if nome in excluir:
+            if fora(nome):
                 continue
             try:
                 dia = _ler_dia(caminho)
@@ -283,11 +336,11 @@ def carregar_historico(pasta: str, caminho_cache: str | None, excluir: frozenset
                 continue
             entrada = {"mtime": stat.st_mtime, "size": stat.st_size, "dia": _dia_para_json(dia)}
         novo[nome] = entrada
-        if nome not in excluir:
+        if not fora(nome):
             dias.append(dia)
     if caminho_cache and novo != antigo:
         _gravar_cache(caminho_cache, novo)
-    return Historico(dias)
+    return Historico(_sem_gemeos(dias))
 
 
 def calcular_faixas(hist: Historico) -> dict[str, list[Faixa]]:

@@ -2,7 +2,7 @@ from collections import Counter
 
 from roteirizacao.combinacoes import Regras
 from roteirizacao.demanda import _corredor
-from roteirizacao.historico import REGIOES
+from roteirizacao.historico import REGIOES, assinatura_dia
 from roteirizacao.modelos import DiaHistorico, ItemCarga, ResultadoDia
 
 
@@ -66,13 +66,6 @@ def comparar(real: DiaHistorico, auto: ResultadoDia, hist_treino, bloqueios,
         "pares_proibidos": proibidos,
         "lojas_sem_peso": sem_peso,
     }
-
-
-def assinatura_dia(dia: DiaHistorico) -> tuple:
-    """Assinatura do conteúdo do dia (carros e pesos), independente do nome do arquivo."""
-    carros = tuple(sorted((c.regiao, tuple(c.lojas), c.veiculo or "") for c in dia.carros))
-    pesos = tuple(sorted((r, l, round(float(p), 6)) for r, d in dia.pesos.items() for l, p in d.items()))
-    return carros, pesos
 
 
 def dias_de_treino(todos: list[DiaHistorico], alvo: DiaHistorico) -> list[DiaHistorico]:
