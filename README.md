@@ -54,7 +54,17 @@ Os valores abaixo são os padrões usados quando o histórico tem poucos carros 
 | **Bitruck** | 15.500 a 16.100 | Capital e Interior (exceto lojas com restrição) |
 | **Carreta** | 24.000 a 28.100 | Interior e Capital (1 loja, ou par que já saiu em Carreta no histórico) |
 
-Valem também o limite de 4 entregas por carro e as restrições de veículo do `Cadastro_Lojas_Enderecos.xlsx`.
+Valem também o limite de 4 entregas por carro e as restrições de veículo de cada loja (`roteirizacao/restricoes.py` e coluna "Restrição Veículo" do `Cadastro_Lojas_Enderecos.xlsx`). Num carro com várias lojas, o veículo precisa ser permitido para todas:
+
+| Restrição | Lojas | Veículos permitidos |
+| :--- | :--- | :--- |
+| Somente Carreta | Ceará / Transferência | Carreta |
+| Somente 3/4 | 411, 418 | 3/4 |
+| Somente Toco | 560 | 3/4, Toco |
+| De Toco para cima | 434, 435, 451, 454, 457, 459, 461 | Toco, Truck, Bitruck, Carreta |
+| Não entra Bitruck | 400 a 499 (exceto as acima), 27, 415 | 3/4, Toco, Truck, Carreta |
+
+Exemplo: 439 + 457 nunca sai em 3/4, porque a 457 é "De Toco para cima"; se o peso não fechar um Toco, o grupo vai para as pendências com o que falta para o Toco.
 
 ---
 
@@ -101,6 +111,23 @@ Pelo terminal:
 python automacao.py
 ```
 Ou no Windows executando o arquivo `executar_roteirizacao.bat`.
+
+### Uso diário
+1. Coloque o relatório de separação do ERP do dia na pasta do projeto e execute o `executar_roteirizacao.bat`.
+2. Abra `Rotas dia DD-MM (automatico).xlsx` (ou o `(automatico N)` mais recente indicado no console).
+3. Confira os carros e as pendências ("Precisamos de X tons…"), ajuste o que for preciso e salve a versão final em `Rotas/` com o nome de sempre (`Rotas dia DD-MM.xlsx`). Ela passa a ensinar o script a partir do dia seguinte.
+4. Para proibir uma combinação, acrescente a dupla em `Bloqueios_Combinacao.xlsx`.
+
+Quando encontra uma loja nova, o script acrescenta a loja ao `Cadastro_Lojas_Enderecos.xlsx`.
+
+---
+
+## Pontos em Validação
+
+- **Mix de veículos:** comparado com o histórico, o script usa mais Bitruck e Carreta e menos Truck, porque cada âncora (a loja mais pesada) é completada até a maior faixa que fecha. É o próximo ajuste de calibragem.
+- **Peso sem PICK/AÉREO:** quando o relatório do ERP não traz PESO_AEREO nem PIQUE para a loja, todo o peso é tratado como PICK (sem divisão).
+- **Encarte:** o peso de encarte considera os valores de PRIMEIRO a QUINTO do relatório.
+- **Pendências no histórico:** linhas anotadas com "Precisa…" são puladas na leitura; isso também descarta carros reais com observações como "PRECISA SER UM CARRO GRANDE".
 
 ---
 
