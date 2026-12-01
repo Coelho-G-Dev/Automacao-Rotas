@@ -140,3 +140,15 @@ def test_le_bloqueios_normaliza_e_pula_invalidos(tmp_path):
     ws.append([None, 5, "vazio"])
     wb.save(caminho)
     assert carregar_bloqueios(str(caminho)) == {frozenset({"11", "457"})}
+
+
+def test_bloqueios_sem_cabecalho_reconhecido_avisa(tmp_path, capsys):
+    import openpyxl
+    caminho = tmp_path / "Bloqueios_Combinacao.xlsx"
+    wb = openpyxl.Workbook()
+    wb.active.append(["Filial 1", "Filial 2", "Por quê"])
+    wb.active.append([34, 30, "rota irreal"])
+    wb.save(caminho)
+    assert carregar_bloqueios(str(caminho)) == set()
+    saida = capsys.readouterr().out
+    assert "[AVISO]" in saida and "Loja A / Loja B / Motivo" in saida and "nenhum bloqueio aplicado" in saida

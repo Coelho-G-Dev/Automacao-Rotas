@@ -31,13 +31,12 @@ def carregar_bloqueios(caminho: str) -> set[frozenset[str]]:
         linhas = [list(r) for r in wb.worksheets[0].iter_rows(values_only=True)]
     finally:
         wb.close()
-    if not linhas:
+    cab = [str(c).strip().upper() if c is not None else "" for c in linhas[0]] if linhas else []
+    if "LOJA A" not in cab or "LOJA B" not in cab:
+        print(f"[AVISO] {os.path.basename(caminho)} sem as colunas Loja A / Loja B / Motivo na 1ª linha"
+              " — nenhum bloqueio aplicado")
         return set()
-    cab = [str(c).strip().upper() if c is not None else "" for c in linhas[0]]
-    try:
-        ia, ib = cab.index("LOJA A"), cab.index("LOJA B")
-    except ValueError:
-        return set()
+    ia, ib = cab.index("LOJA A"), cab.index("LOJA B")
     bloqueios = set()
     for linha in linhas[1:]:
         a = normalizar_loja(linha[ia]) if ia < len(linha) else None
