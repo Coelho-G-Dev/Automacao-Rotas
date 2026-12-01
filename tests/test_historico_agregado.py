@@ -1,0 +1,145 @@
+import numpy as np
+import pytest
+
+from roteirizacao import config, historico
+from roteirizacao.config import FAIXAS_PADRAO
+from roteirizacao.historico import calcular_faixas, carregar_historico
+from roteirizacao.modelos import Faixa
+
+
+def _dias_truck(fabrica_dia, pesos, codigo="3.", prefixo="T"):
+    for i, peso in enumerate(pesos):
+        fabrica_dia(f"Rotas dia {prefixo}{i:02d}.xlsx", cap=[([1], codigo)], peso_cap=[(1, peso, "HOJE")])
+
+
+def test_conta_pares_por_regiao(fabrica_dia, tmp_path):
+    for i in range(2):
+        fabrica_dia(f"Rotas dia 0{i+1}-11.xlsx", cap=[([11, 502], "3.")], peso_cap=[])
+    h = carregar_historico(str(tmp_path), None)
+    assert h.freq("CAPITAL", "502", "11") == 2 and h.freq("INTERIOR", "11", "502") == 0
+    assert h.tem_historico("CAPITAL", "11") and not h.tem_historico("CAPITAL", "99")
+
+
+def test_ignora_copia_teste_e_temporario(fabrica_dia, tmp_path):
+    for n in ["Rotas dia 03-10   - Copia.xlsx", "Rotas_Teste -30_04.xlsx", "~$Rotas.xlsx"]:
+        fabrica_dia(n, cap=[([1, 2], "3.")], peso_cap=[])
+    assert carregar_historico(str(tmp_path), None).freq("CAPITAL", "1", "2") == 0
+
+
+def test_pasta_inexistente_ou_vazia(tmp_path):
+    assert carregar_historico(str(tmp_path / "nao_existe"), None).dias == []
+    assert carregar_historico(str(tmp_path), None).dias == []
+
+
+def test_nao_recursivo(fabrica_dia, tmp_path):
+    fabrica_dia("Rotas dia 01-11.xlsx", cap=[([11, 502], "3.")], peso_cap=[])
+    sub = tmp_path / "sub"
+    sub.mkdir()
+    (sub / "Rotas dia 02-11.xlsx").write_bytes(b"x")
+    assert len(carregar_historico(str(tmp_path), None).dias) == 1
+
+
+def test_arquivo_corrompido_e_pulado(fabrica_dia, tmp_path, capsys):
+    fabrica_dia("Rotas dia 01-11.xlsx", cap=[([11, 502], "3.")], peso_cap=[])
+    (tmp_path / "Rotas dia 02-11.xlsx").write_bytes(b"nao e xlsx")
+    h = carregar_historico(str(tmp_path), None)
+    assert len(h.dias) == 1 and "[AVISO] Histórico ignorado: Rotas dia 02-11.xlsx" in capsys.readouterr().out
+
+
+def test_arquivo_sem_carros_e_pulado(fabrica_dia, tmp_path, capsys):
+    fabrica_dia("Rotas dia 01-11.xlsx", cap=[], peso_cap=[])
+    h = carregar_historico(str(tmp_path), None)
+    assert h.dias == [] and "nenhum carro reconhecido" in capsys.readouterr().out
+
+
+def test_freq_carreta_so_conta_carro_carreta(fabrica_dia, tmp_path):
+    fabrica_dia("Rotas dia 01-11.xlsx", cap=[([1, 2], "5."), ([3, 4], "3.")], peso_cap=[])
+    h = carregar_historico(str(tmp_path), None)
+    assert h.freq_carreta("CAPITAL", "2", "1") == 1 and h.freq_carreta("CAPITAL", "3", "4") == 0
+    assert h.freq("CAPITAL", "3", "4") == 1
+
+
+def test_cache_nao_rele_arquivo_inalterado(fabrica_dia, tmp_path, monkeypatch):
+    fabrica_dia("Rotas dia 01-11.xlsx", cap=[([11, 502], "3.")], peso_cap=[(11, 100, "HOJE")])
+    cache = tmp_path / "cache" / "h.json"
+    cache.parent.mkdir()
+    carregar_historico(str(tmp_path), str(cache))
+
+    def falha(_):
+        raise AssertionError("releu arquivo")
+    monkeypatch.setattr(historico, "ler_arquivo_historico", falha)
+    h = carregar_historico(str(tmp_path), str(cache))
+    assert h.freq("CAPITAL", "11", "502") == 1 and h.dias[0].pesos["CAPITAL"]["11"] == 100
+
+
+def test_cache_rele_arquivo_modificado(fabrica_dia, tmp_path):
+    cache = tmp_path / "h.json"
+    fabrica_dia("Rotas dia 01-11.xlsx", cap=[([11, 502], "3.")], peso_cap=[])
+    carregar_historico(str(tmp_path), str(cache))
+    fabrica_dia("Rotas dia 01-11.xlsx", cap=[([11, 502], "3."), ([7, 8], "3.")], peso_cap=[])
+    h = carregar_historico(str(tmp_path), str(cache))
+    assert h.freq("CAPITAL", "7", "8") == 1
+
+
+def test_cache_descarta_arquivo_removido(fabrica_dia, tmp_path):
+    import json
+    cache = tmp_path / "h.json"
+    arq = fabrica_dia("Rotas dia 01-11.xlsx", cap=[([11, 502], "3.")], peso_cap=[])
+    carregar_historico(str(tmp_path), str(cache))
+    import os
+    os.remove(arq)
+    assert carregar_historico(str(tmp_path), str(cache)).dias == []
+    assert json.loads(cache.read_text(encoding="utf-8")) == {}
+
+
+def test_cache_corrompido_e_reconstruido(fabrica_dia, tmp_path):
+    cache = tmp_path / "h.json"
+    fabrica_dia("Rotas dia 01-11.xlsx", cap=[([11, 502], "3.")], peso_cap=[])
+    cache.write_text("{lixo", encoding="utf-8")
+    assert carregar_historico(str(tmp_path), str(cache)).freq("CAPITAL", "11", "502") == 1
+
+
+def test_excluir_deixa_dia_fora(fabrica_dia, tmp_path):
+    for i in (1, 2):
+        fabrica_dia(f"Rotas dia 0{i}-11.xlsx", cap=[([11, 502], "3.")], peso_cap=[])
+    h = carregar_historico(str(tmp_path), None, excluir=frozenset({"Rotas dia 02-11.xlsx"}))
+    assert h.freq("CAPITAL", "11", "502") == 1 and len(h.dias) == 1
+
+
+def test_faixas_p5_p95_e_bitruck_no_maximo(fabrica_dia, tmp_path):
+    pesos_truck = [10_000 + 250 * i for i in range(20)]
+    pesos_bi = [14_000 + 300 * i for i in range(12)][:7] + [17_300]
+    _dias_truck(fabrica_dia, pesos_truck, "3.", "T")
+    _dias_truck(fabrica_dia, pesos_bi, "4.", "B")
+    h = carregar_historico(str(tmp_path), None)
+    f = {x.veiculo: x for x in calcular_faixas(h)["CAPITAL"]}
+    assert f["TRUCK"].minimo == pytest.approx(np.percentile(pesos_truck, 5))
+    assert f["TRUCK"].maximo == pytest.approx(np.percentile(pesos_truck, 95))
+    assert f["BITRUCK"].minimo == pytest.approx(np.percentile(pesos_bi, 5))
+    assert f["BITRUCK"].maximo == 17_300
+
+
+def test_carros_com_loja_dividida_nao_entram_na_faixa(fabrica_dia, tmp_path):
+    for i in range(10):
+        fabrica_dia(f"Rotas dia {i:02d}.xlsx", cap=[([1], "3."), ([1], "3.")], peso_cap=[(1, 12_000, "HOJE")])
+    h = carregar_historico(str(tmp_path), None)
+    assert h.pesos_carros("CAPITAL", "TRUCK") == []
+
+
+def test_carro_com_loja_sem_peso_nao_entra(fabrica_dia, tmp_path):
+    fabrica_dia("Rotas dia 01.xlsx", cap=[([1, 2], "3.")], peso_cap=[(1, 5000, "HOJE")])
+    assert carregar_historico(str(tmp_path), None).pesos_carros("CAPITAL", "TRUCK") == []
+
+
+def test_faixas_manuais_sobrepoem(monkeypatch, fabrica_dia, tmp_path):
+    monkeypatch.setattr(config, "FAIXAS_MANUAIS", {("CAPITAL", "3/4"): (5000, 6100)})
+    _dias_truck(fabrica_dia, [1000 + 10 * i for i in range(10)], "1.")
+    f = {x.veiculo: x for x in calcular_faixas(carregar_historico(str(tmp_path), None))["CAPITAL"]}
+    assert f["3/4"] == Faixa("3/4", 5000, 6100)
+
+
+def test_veiculo_com_menos_de_8_carros_usa_padrao(fabrica_dia, tmp_path):
+    _dias_truck(fabrica_dia, [1000 + 10 * i for i in range(7)], "2.")
+    res = calcular_faixas(carregar_historico(str(tmp_path), None))
+    assert [f.veiculo for f in res["INTERIOR"]] == ["3/4", "TOCO", "TRUCK", "BITRUCK", "CARRETA"]
+    assert {f.veiculo: (f.minimo, f.maximo) for f in res["CAPITAL"]} == FAIXAS_PADRAO

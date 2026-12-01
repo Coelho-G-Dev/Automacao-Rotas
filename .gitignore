@@ -62,3 +62,7 @@ scratch/*
 !scratch/executar_bateria_testes_rotas.py
 
 
+
+# Cache do histórico e saídas automáticas
+historico_cache.json
+Rotas dia * (automatico).xlsx

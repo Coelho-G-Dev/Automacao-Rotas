@@ -1,10 +1,17 @@
+import json
 import os
 import re
+from collections import Counter
+from itertools import combinations
 
+import numpy as np
 import openpyxl
 
+from roteirizacao import config
 from roteirizacao.config import CODIGO_VEICULO, VEICULOS
-from roteirizacao.modelos import CarroHistorico, DiaHistorico
+from roteirizacao.modelos import CarroHistorico, DiaHistorico, Faixa
+
+REGIOES = ("CAPITAL", "INTERIOR")
 
 _RE_LOJA = re.compile(r"^\s*(\d+)")
 _VEICULO_POR_CODIGO = {str(c): v for v, c in CODIGO_VEICULO.items()}
@@ -135,3 +142,140 @@ def ler_arquivo_historico(caminho: str) -> DiaHistorico:
         return DiaHistorico(os.path.basename(caminho), carros, pesos, geracao)
     finally:
         wb.close()
+
+
+class Historico:
+    """Agregado de vários dias: frequência de pares, lojas com histórico e pesos de carros."""
+
+    def __init__(self, dias: list[DiaHistorico]):
+        self.dias = dias
+        self._freq: Counter = Counter()
+        self._freq_carreta: Counter = Counter()
+        self._com_historico: set[tuple[str, str]] = set()
+        self._pesos: dict[tuple[str, str], list[float]] = {}
+        for dia in dias:
+            for regiao in REGIOES:
+                self._agregar_regiao(dia, regiao)
+
+    def _agregar_regiao(self, dia: DiaHistorico, regiao: str) -> None:
+        carros = [c for c in dia.carros if c.regiao == regiao]
+        uso = Counter(loja for c in carros for loja in set(c.lojas))
+        pesos_dia = dia.pesos.get(regiao, {})
+        for carro in carros:
+            lojas = sorted(set(carro.lojas))
+            for a, b in combinations(lojas, 2):
+                self._freq[(regiao, a, b)] += 1
+                if carro.veiculo == "CARRETA":
+                    self._freq_carreta[(regiao, a, b)] += 1
+            if len(lojas) > 1:
+                self._com_historico.update((regiao, loja) for loja in lojas)
+            if carro.veiculo and all(l in pesos_dia and uso[l] == 1 for l in lojas):
+                self._pesos.setdefault((regiao, carro.veiculo), []).append(sum(pesos_dia[l] for l in lojas))
+
+    def freq(self, regiao: str, a: str, b: str) -> int:
+        return self._freq[(regiao, *sorted((a, b)))]
+
+    def freq_carreta(self, regiao: str, a: str, b: str) -> int:
+        return self._freq_carreta[(regiao, *sorted((a, b)))]
+
+    def tem_historico(self, regiao: str, loja: str) -> bool:
+        return (regiao, loja) in self._com_historico
+
+    def pesos_carros(self, regiao: str, veiculo: str) -> list[float]:
+        return list(self._pesos.get((regiao, veiculo), []))
+
+
+def _arquivo_ignorado(nome: str) -> bool:
+    baixo = nome.lower()
+    return nome.startswith("~$") or "copia" in baixo or "cópia" in baixo or "teste" in baixo
+
+
+def _ler_cache(caminho: str | None) -> dict:
+    if not caminho or not os.path.exists(caminho):
+        return {}
+    try:
+        with open(caminho, encoding="utf-8") as f:
+            dados = json.load(f)
+        return dados if isinstance(dados, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _dia_de_json(d: dict) -> DiaHistorico:
+    carros = [CarroHistorico(c["regiao"], tuple(c["lojas"]), c["veiculo"]) for c in d["carros"]]
+    return DiaHistorico(d["arquivo"], carros, d["pesos"], d["geracao"])
+
+
+def _dia_para_json(dia: DiaHistorico) -> dict:
+    return {
+        "arquivo": dia.arquivo,
+        "carros": [{"regiao": c.regiao, "lojas": list(c.lojas), "veiculo": c.veiculo} for c in dia.carros],
+        "pesos": dia.pesos,
+        "geracao": dia.geracao,
+    }
+
+
+def _ler_dia(caminho: str) -> DiaHistorico:
+    dia = ler_arquivo_historico(caminho)
+    if not dia.carros:
+        raise ValueError("nenhum carro reconhecido")
+    return dia
+
+
+def carregar_historico(pasta: str, caminho_cache: str | None, excluir: frozenset[str] = frozenset()) -> Historico:
+    """Agrega os arquivos `pasta/*.xlsx` (sem recursão). O cache JSON evita reler arquivos
+    cujo mtime e tamanho não mudaram. `excluir` recebe basenames a deixar de fora."""
+    antigo = _ler_cache(caminho_cache)
+    novo: dict[str, dict] = {}
+    dias: list[DiaHistorico] = []
+    nomes = sorted(os.listdir(pasta)) if os.path.isdir(pasta) else []
+    for nome in nomes:
+        caminho = os.path.join(pasta, nome)
+        if not nome.lower().endswith(".xlsx") or _arquivo_ignorado(nome) or not os.path.isfile(caminho):
+            continue
+        stat = os.stat(caminho)
+        entrada = antigo.get(nome)
+        if entrada and entrada.get("mtime") == stat.st_mtime and entrada.get("size") == stat.st_size:
+            try:
+                dia = _dia_de_json(entrada["dia"])
+            except (KeyError, TypeError):
+                entrada = None
+        else:
+            entrada = None
+        if entrada is None:
+            if nome in excluir:
+                continue
+            try:
+                dia = _ler_dia(caminho)
+            except Exception as erro:
+                print(f"[AVISO] Histórico ignorado: {nome} ({erro})")
+                continue
+            entrada = {"mtime": stat.st_mtime, "size": stat.st_size, "dia": _dia_para_json(dia)}
+        novo[nome] = entrada
+        if nome not in excluir:
+            dias.append(dia)
+    if caminho_cache and novo != antigo:
+        with open(caminho_cache, "w", encoding="utf-8") as f:
+            json.dump(novo, f, ensure_ascii=False)
+    return Historico(dias)
+
+
+def calcular_faixas(hist: Historico) -> dict[str, list[Faixa]]:
+    """Faixa de peso por (região, veículo): p5 a p95 dos carros históricos (BITRUCK: teto no
+    máximo). Poucos carros usam FAIXAS_PADRAO; FAIXAS_MANUAIS vence tudo."""
+    resultado: dict[str, list[Faixa]] = {}
+    for regiao in REGIOES:
+        faixas = []
+        for veiculo in VEICULOS:
+            if (regiao, veiculo) in config.FAIXAS_MANUAIS:
+                minimo, maximo = config.FAIXAS_MANUAIS[(regiao, veiculo)]
+            else:
+                pesos = hist.pesos_carros(regiao, veiculo)
+                if len(pesos) < config.MIN_CARROS_FAIXA:
+                    minimo, maximo = config.FAIXAS_PADRAO[veiculo]
+                else:
+                    minimo = float(np.percentile(pesos, config.PERCENTIL_MIN))
+                    maximo = float(max(pesos)) if veiculo == "BITRUCK" else float(np.percentile(pesos, config.PERCENTIL_MAX))
+            faixas.append(Faixa(veiculo, minimo, maximo))
+        resultado[regiao] = faixas
+    return resultado

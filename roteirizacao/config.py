@@ -11,3 +11,12 @@ PERCENTIL_MAX = 95
 BLOQUEIOS_INICIAIS = [("34", "30", "Renascença x Bacanga - rota irreal")]
 
 FAIXAS_MANUAIS: dict = {}
+
+MIN_CARROS_FAIXA = 8
+FAIXAS_PADRAO = {
+    "3/4": (5000, 6100),
+    "TOCO": (8000, 9100),
+    "TRUCK": (12000, 14100),
+    "BITRUCK": (15500, 16100),
+    "CARRETA": (24000, 28100),
+}
