@@ -67,12 +67,12 @@ class _MontagemRegiao:
         return self.regras.veiculos_que_fecham(self.regiao, grupo)
 
     def _candidatos(self, ancora: ItemCarga, pool: list[ItemCarga]) -> list[ItemCarga]:
-        cands = [c for c in pool if c is not ancora and self.regras.par_permitido(self.regiao, ancora, c)]
+        cands = [c for c in pool if c is not ancora and c.parte != "AEREO"
+                 and self.regras.par_permitido(self.regiao, ancora, c)]
         cands.sort(key=lambda c: (-self.regras.freq_grupo(self.regiao, [ancora, c]), -c.peso, c.filial, c.parte))
         return cands[:MAX_CANDIDATOS]
 
-    def _grupos(self, ancora: ItemCarga, pool: list[ItemCarga]):
-        cands = self._candidatos(ancora, pool)
+    def _grupos(self, ancora: ItemCarga, cands: list[ItemCarga]):
         for k in range(min(3, len(cands)) + 1):
             for sub in combinations(cands, k):
                 grupo = [ancora, *sub]
@@ -82,7 +82,7 @@ class _MontagemRegiao:
     # ---- carros -----------------------------------------------------------------------------
     def _melhor_fechado(self, ancora, peso_chave, piso: float = 0.0):
         melhor = None
-        for grupo in self._grupos(ancora, self.livres):
+        for grupo in self._grupos(ancora, self._candidatos(ancora, self.livres)):
             fecham = self._fecham(grupo)
             if not fecham or sum(i.peso for i in grupo) < piso:
                 continue
@@ -121,15 +121,30 @@ class _MontagemRegiao:
         return sem_carro
 
     # ---- divisão PICK / AÉREO -----------------------------------------------------------------
-    def _dividir_se_aereo_fecha(self, item: ItemCarga) -> bool:
+    def _dividir_se_aereo_fecha(self, item: ItemCarga) -> ItemCarga | None:
+        """Se o AÉREO fecha sozinho um veículo, ele sai já em carro próprio (RETIRADA, menor
+        veículo que fecha) e o PICK toma o lugar da loja entre os livres. Devolve o PICK."""
         if item.parte != "AMBOS" or item.peso_aereo <= 0 or item.peso_aereo >= item.peso:
-            return False
+            return None
         aereo, pick = dividir_pick_aereo(item)
-        if not self._fecham([aereo]):
-            return False
+        fecham = self._fecham([aereo])
+        if not fecham:
+            return None
         pos = next(k for k, x in enumerate(self.livres) if x is item)
-        self.livres[pos:pos + 1] = [aereo, pick]
-        return True
+        self.livres[pos] = pick
+        self.carros.append(Carro(self.regiao, fecham[0], [aereo], self._observacao([aereo])))
+        return pick
+
+    def _segunda_chance(self, sem_carro: list[ItemCarga]) -> None:
+        """Âncora sem carro cujo AÉREO fecha sozinho: divide e monta só o PICK como âncora."""
+        for ancora in sem_carro:
+            if not self._livre(ancora):
+                continue
+            pick = self._dividir_se_aereo_fecha(ancora)
+            if pick is not None:
+                achado = self._melhor_fechado(pick, lambda i: i.peso_hoje)
+                if achado:
+                    self._criar_carro(*achado)
 
     def _pendencia_excede(self, item: ItemCarga, faixas: list[Faixa]) -> None:
         maior = faixas[-1]
@@ -146,7 +161,7 @@ class _MontagemRegiao:
             faixas = self._faixas_permitidas([item])
             if not faixas or item.peso <= faixas[-1].maximo:
                 continue
-            if not self._dividir_se_aereo_fecha(item):
+            if self._dividir_se_aereo_fecha(item) is None:
                 self._pendencia_excede(item, faixas)
 
     # ---- pendências ---------------------------------------------------------------------------
@@ -154,12 +169,19 @@ class _MontagemRegiao:
         return not any(self.regras.par_permitido(self.regiao, ancora, o) for o in self.originais if o is not ancora)
 
     def _pendencias(self) -> None:
+        """Para cada âncora de HOJE ainda livre, com os mesmos candidatos da rodada de âncoras
+        (os livres mudaram, então primeiro tenta de novo fechar um carro); se não fechar, o grupo
+        só de HOJE mais pesado abaixo do teto vira pendência."""
         for ancora in sorted((i for i in self.livres if i.tem_hoje), key=_ordem_ancora):
             if not self._livre(ancora):
                 continue
-            pool = [i for i in self.livres if i.tem_hoje]
+            achado = self._melhor_fechado(ancora, lambda i: i.peso_hoje)
+            if achado:
+                self._criar_carro(*achado)
+                continue
+            cands = [c for c in self._candidatos(ancora, self.livres) if c.tem_hoje]
             melhor = None
-            for grupo in self._grupos(ancora, pool):
+            for grupo in self._grupos(ancora, cands):
                 faixas = self._faixas_permitidas(grupo)
                 peso = sum(i.peso for i in grupo)
                 if not faixas or peso > faixas[-1].maximo:
@@ -177,16 +199,15 @@ class _MontagemRegiao:
                                                      "Nenhum veículo permitido para a loja tem faixa de peso"))
                 continue
             _, grupo, faixas, peso = melhor
-            alvo = next((f for f in faixas if f.minimo > peso), None)
-            if alvo is None:
-                motivo, faltam = f"Nenhum veículo permitido fecha {peso:.0f} kg", 0.0
-            else:
-                faltam = alvo.minimo - peso
-                motivo = f"Precisamos de {faltam / 1000:.1f} tons para bater peso de {alvo.veiculo}"
+            # Sempre existe: o grupo não fecha (é um dos que _melhor_fechado acabou de testar) e
+            # peso <= teto do maior; se todo mínimo fosse <= peso, a faixa do maior conteria o peso.
+            alvo = next(f for f in faixas if f.minimo > peso)
+            faltam = alvo.minimo - peso
+            motivo = f"Precisamos de {faltam / 1000:.1f} tons para bater peso de {alvo.veiculo}"
             if self.regiao == "CAPITAL" and self._sem_parceiro(ancora):
                 motivo += SUFIXO_SEM_HISTORICO
             self._consumir(grupo)
-            self.pendencias.append(Pendencia(self.regiao, list(grupo), alvo and alvo.veiculo, faltam, motivo))
+            self.pendencias.append(Pendencia(self.regiao, list(grupo), alvo.veiculo, faltam, motivo))
 
     # ---- só SOBRA -----------------------------------------------------------------------------
     def _carros_so_sobra(self) -> None:
@@ -200,9 +221,7 @@ class _MontagemRegiao:
     def montar(self) -> None:
         self._divisao_obrigatoria()                                   # 1) divisão obrigatória
         sem_carro = self._rodada_ancoras()                            #    âncoras de HOJE
-        divididas = [a for a in sem_carro if self._livre(a) and self._dividir_se_aereo_fecha(a)]
-        if divididas:                                                 # 2) segunda chance
-            self._rodada_ancoras()
+        self._segunda_chance(sem_carro)                               # 2) segunda chance
         self._pendencias()                                            # 3) pendências
         self._carros_so_sobra()                                       # 4) carros só de SOBRA
 

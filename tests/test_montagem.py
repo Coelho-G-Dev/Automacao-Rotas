@@ -75,6 +75,44 @@ def test_loja_no_buraco_sem_parceira_divide_na_segunda_chance():
     assert res.pendencias == [] and res.nao_alocados == []
 
 
+def test_aereo_sai_em_carro_proprio():
+    # O AÉREO não pode virar âncora com parceiras nem ser absorvido por outra âncora.
+    res = montar_dia([it("255", 30000, aereo=13200), it("11", 3000)], regras({("255", "11"): 5}))
+    aereos = [c for c in res.carros if any(i.parte == "AEREO" for i in c.itens)]
+    assert len(aereos) == 1
+    assert aereos[0].veiculo == "TRUCK" and aereos[0].separacao == "RETIRADA"
+    assert [(i.filial, i.parte) for i in aereos[0].itens] == [("255", "AEREO")]
+    assert ("BITRUCK", ["255"]) in resumo(res)                # PICK 16800 sozinho
+    assert [[i.filial for i in p.itens] for p in res.pendencias] == [["11"]]
+
+
+def test_segunda_chance_pick_vira_ancora():
+    # 60 (19000) cai no buraco; com a 70 (2000) dá 21000, que também não fecha -> divide.
+    # O AÉREO 11000 sai sozinho (TRUCK) e o PICK 8000 é âncora: com a 70 fecha TRUCK (10000).
+    r = regras({("70", "60"): 3})
+    res = montar_dia([it("60", 19000, aereo=11000), it("70", 2000)], r)
+    assert ("TRUCK", ["60"]) in resumo(res)                   # AÉREO 11000
+    pick = next(c for c in res.carros if c.itens[0].parte == "PICK")
+    assert [i.filial for i in pick.itens] == ["60", "70"] and pick.veiculo == "TRUCK"
+    assert res.pendencias == []
+
+
+def test_pendencia_vira_carro_quando_grupo_fecha():
+    # 100 (3000) só fecha com 300 (SOBRA 1500), que é a 9ª parceira por frequência na rodada de
+    # âncoras. Depois que 201..208 saem em outros carros, a 300 entra no top 8 e o carro fecha.
+    cs = [f"20{k}" for k in range(1, 9)]
+    ss = ["501", "502", "503"]
+    freq = {("100", c): 10 for c in cs}
+    freq.update({(a, b): 10 for k, a in enumerate(cs) for b in cs[k + 1:]})
+    freq.update({(c, s): 20 for c in cs for s in ss})
+    freq[("100", "300")] = 2
+    itens = [it("100", 3000), it("300", 1500, hoje=False)] + [it(c, 100) for c in cs] + \
+            [it(s, 4100, hoje=False) for s in ss]
+    res = montar_dia(itens, regras(freq))
+    assert ("3/4", ["100", "300"]) in resumo(res)
+    assert res.pendencias == [] and res.nao_alocados == []
+
+
 def test_nao_divide_se_aereo_nao_fecha_carro():
     res = montar_dia([it("7", 40000, aereo=1000)], regras())
     assert res.carros == []
