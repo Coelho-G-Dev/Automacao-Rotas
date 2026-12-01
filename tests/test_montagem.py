@@ -57,6 +57,24 @@ def test_divide_aereo_quando_loja_nao_cabe_inteira():
     assert res.pendencias == [] and res.nao_alocados == []
 
 
+def test_loja_no_buraco_tenta_parceira_antes_de_dividir():
+    # 19000 cai entre BITRUCK (17300) e CARRETA (22500): com a parceira fecha CARRETA, sem dividir
+    r = regras({("60", "61"): 5}, carreta={("60", "61"): 1})
+    res = montar_dia([it("60", 19000, aereo=11000), it("61", 4000)], r)
+    assert resumo(res) == [("CARRETA", ["60", "61"])]
+    assert all(i.parte == "AMBOS" for i in res.carros[0].itens)
+    assert res.pendencias == [] and res.nao_alocados == []
+
+
+def test_loja_no_buraco_sem_parceira_divide_na_segunda_chance():
+    res = montar_dia([it("60", 19000, aereo=11000)], regras())
+    por_veiculo = {c.veiculo: c for c in res.carros}
+    assert set(por_veiculo) == {"TRUCK", "TOCO"}
+    assert [(i.parte, i.peso) for i in por_veiculo["TRUCK"].itens] == [("AEREO", 11000)]
+    assert [(i.parte, i.peso) for i in por_veiculo["TOCO"].itens] == [("PICK", 8000)]
+    assert res.pendencias == [] and res.nao_alocados == []
+
+
 def test_nao_divide_se_aereo_nao_fecha_carro():
     res = montar_dia([it("7", 40000, aereo=1000)], regras())
     assert res.carros == []

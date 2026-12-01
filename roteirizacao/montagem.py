@@ -139,13 +139,14 @@ class _MontagemRegiao:
             f"Excede o teto do {maior.veiculo} em {item.peso - maior.maximo:.0f} kg - dividir manualmente"))
 
     def _divisao_obrigatoria(self) -> None:
-        """Loja de HOJE que não cabe inteira em nenhuma faixa: divide se o AÉREO fecha sozinho;
-        senão, se passa do teto do maior veículo, vira pendência para dividir à mão."""
+        """Loja de HOJE acima do teto do maior veículo permitido: divide se o AÉREO fecha sozinho;
+        senão vira pendência para dividir à mão. Loja num buraco entre faixas não entra aqui:
+        primeiro tenta parceiras, e só depois a segunda chance divide (spec 6.3)."""
         for item in sorted((i for i in self.livres if i.tem_hoje), key=_ordem_ancora):
-            if self._fecham([item]) or self._dividir_se_aereo_fecha(item):
-                continue
             faixas = self._faixas_permitidas([item])
-            if faixas and item.peso > faixas[-1].maximo:
+            if not faixas or item.peso <= faixas[-1].maximo:
+                continue
+            if not self._dividir_se_aereo_fecha(item):
                 self._pendencia_excede(item, faixas)
 
     # ---- pendências ---------------------------------------------------------------------------
