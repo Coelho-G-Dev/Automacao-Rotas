@@ -8,7 +8,7 @@ from openpyxl.utils import get_column_letter
 from openpyxl.utils.cell import range_boundaries
 from openpyxl.worksheet.table import TableColumn
 
-from roteirizacao.config import CODIGO_VEICULO, MAX_PARADAS
+from roteirizacao.config import MAX_PARADAS, VEICULOS
 from roteirizacao.modelos import ItemCarga, ResultadoDia
 
 TITULO_PENDENCIAS = "PENDÊNCIAS (FALTA PESO)"
@@ -18,14 +18,18 @@ NOME_OBSERVACAO = "OBSERVAÇÃO"
 REGIOES = {
     "CAPITAL": dict(
         aba_peso="PESO_CAP", tab_peso="Tabela4", aba_rota="ROTAS_CAP", tab_rota="Tabela214",
-        col_sep=6, col_data=7, col_veic=8, col_obs=9, col_ordem=None, veiculo_texto=True,
+        col_sep=6, col_data=7, col_veic=8, col_obs=9, col_ordem=None,
     ),
     "INTERIOR": dict(
         aba_peso="PESO__INT", tab_peso="Tabela3", aba_rota="ROTA_INT", tab_rota="Tabela2",
-        col_sep=6, col_data=9, col_veic=8, col_obs=7, col_ordem=10, veiculo_texto=False,
+        col_sep=6, col_data=9, col_veic=8, col_obs=7, col_ordem=10,
     ),
 }
 COL_PRIMEIRA_ENTREGA = 2
+# Cabeçalhos dos contadores de veículos (B1:F1 das abas de rota), na ordem de VEICULOS. O
+# COUNTIF do modelo conta o texto exato, então a coluna VEICULO recebe esse mesmo texto.
+LINHA_CONTADORES, COL_CONTADORES = 1, 2
+NOMES_VEICULO_PADRAO = ("3/4.", "TOCO", "TRUCK", "BITRUCK", "CARRETA")
 COL_PESO_INICIAL = 2
 LINHA_TON_TOTAIS = 5
 COL_TON_TOTAIS = 5
@@ -115,11 +119,14 @@ def _codigo(filial: str):
     return int(filial) if str(filial).isdigit() else filial
 
 
-def _veiculo(veiculo, texto: bool):
-    if veiculo is None:
-        return None
-    codigo = CODIGO_VEICULO[veiculo]
-    return f"{codigo}." if texto else codigo
+def _nomes_veiculo(ws) -> dict[str, str]:
+    """Veículo -> texto do cabeçalho do contador correspondente (B1..F1) no modelo; célula vazia
+    usa o nome padrão."""
+    nomes = {}
+    for k, veiculo in enumerate(VEICULOS):
+        valor = ws.cell(row=LINHA_CONTADORES, column=COL_CONTADORES + k).value
+        nomes[veiculo] = valor if isinstance(valor, str) and valor.strip() else NOMES_VEICULO_PADRAO[k]
+    return nomes
 
 
 def _escrever_linhas(ws, tabela, linhas):
@@ -151,7 +158,7 @@ def _linhas_peso(carros, pendencias, nao_alocados, largura):
     return linhas
 
 
-def _escrever_pendencias(ws, cfg, fim_tabela, pendencias):
+def _escrever_pendencias(ws, cfg, fim_tabela, pendencias, nomes_veiculo):
     if not pendencias:
         return
     r = fim_tabela + 2
@@ -160,7 +167,7 @@ def _escrever_pendencias(ws, cfg, fim_tabela, pendencias):
         r += 1
         for j, it in enumerate(p.itens[:MAX_PARADAS]):
             ws.cell(row=r, column=COL_PRIMEIRA_ENTREGA + j).value = _codigo(it.filial)
-        ws.cell(row=r, column=cfg["col_veic"]).value = _veiculo(p.veiculo_alvo, cfg["veiculo_texto"])
+        ws.cell(row=r, column=cfg["col_veic"]).value = nomes_veiculo.get(p.veiculo_alvo)
         ws.cell(row=r, column=cfg["col_obs"]).value = p.motivo
 
 
@@ -174,6 +181,7 @@ def exportar_dia(resultado: ResultadoDia, itens: list[ItemCarga], caminho_modelo
         nao_alocados = [i for i in resultado.nao_alocados if i.regiao == regiao]
         ws_rota, ws_peso = wb[cfg["aba_rota"]], wb[cfg["aba_peso"]]
 
+        nomes_veiculo = _nomes_veiculo(ws_rota)
         tab_rota = ws_rota.tables[cfg["tab_rota"]]
         c1, _, c2, _ = _limites(tab_rota)
         largura = c2 - c1 + 1
@@ -184,13 +192,13 @@ def exportar_dia(resultado: ResultadoDia, itens: list[ItemCarga], caminho_modelo
                 linha[j] = _codigo(it.filial)
             linha[cfg["col_sep"] - c1] = carro.separacao
             linha[cfg["col_data"] - c1] = data_txt
-            linha[cfg["col_veic"] - c1] = _veiculo(carro.veiculo, cfg["veiculo_texto"])
+            linha[cfg["col_veic"] - c1] = nomes_veiculo[carro.veiculo]
             linha[cfg["col_obs"] - c1] = carro.observacao or None
             if cfg["col_ordem"]:
                 linha[cfg["col_ordem"] - c1] = numero
             linhas.append(linha)
         fim = _escrever_linhas(ws_rota, tab_rota, linhas)
-        _escrever_pendencias(ws_rota, cfg, fim, pendencias)
+        _escrever_pendencias(ws_rota, cfg, fim, pendencias, nomes_veiculo)
 
         tab_peso = ws_peso.tables[cfg["tab_peso"]]
         pc1, _, pc2, _ = _limites(tab_peso)

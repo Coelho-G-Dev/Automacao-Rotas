@@ -1,4 +1,5 @@
 import datetime
+import os
 import warnings
 
 import pytest
@@ -142,26 +143,26 @@ def test_exporta_abas_e_formulas_preservadas(modelo, tmp_path):
     assert verificar_tabelas(wb) == []
 
 
-def test_rotas_cap_linhas_e_codigo(modelo, tmp_path):
+def test_rotas_cap_linhas_e_nome_do_veiculo(modelo, tmp_path):
     resultado, itens = cenario()
     saida = str(tmp_path / "saida.xlsx")
     exportar_dia(resultado, itens, modelo, saida, DATA)
     ws = load_workbook(saida)["ROTAS_CAP"]
-    assert ws["B9"].value == 11 and ws["H9"].value == "3." and ws["G9"].value == "30/11"
+    assert ws["B9"].value == 11 and ws["H9"].value == "TRUCK" and ws["G9"].value == "30/11"
     assert ws["F9"].value == "AMBOS"
     assert [ws.cell(row=10, column=j).value for j in (2, 3, 4)] == [16, 19, 485]
-    assert ws["H10"].value == "1."
+    assert ws["H10"].value == "3/4."
     assert ws["E10"].value is None
     assert ws.tables["Tabela214"].ref == "B8:I10"
     assert ws.tables["Tabela214"].autoFilter.ref == "B8:I10"
 
 
-def test_rota_int_codigo_inteiro_e_ordem(modelo, tmp_path):
+def test_rota_int_codigo_inteiro_nome_do_veiculo_e_ordem(modelo, tmp_path):
     resultado, itens = cenario()
     saida = str(tmp_path / "saida.xlsx")
     exportar_dia(resultado, itens, modelo, saida, DATA)
     ws = load_workbook(saida)["ROTA_INT"]
-    assert ws["B8"].value == 41 and ws["H8"].value == 5 and ws["J8"].value == 1
+    assert ws["B8"].value == 41 and ws["H8"].value == "CARRETA" and ws["J8"].value == 1
     assert ws["I8"].value == "30/11"
     assert ws.tables["Tabela2"].ref == "B7:J8"
 
@@ -228,7 +229,7 @@ def test_pendencias_abaixo_da_tabela(modelo, tmp_path):
     fim = 10                                           # Tabela214 == B8:I10
     assert ws.cell(row=fim + 2, column=2).value == "PENDÊNCIAS (FALTA PESO)"
     assert [ws.cell(row=fim + 3, column=j).value for j in (2, 3)] == [439, 457]
-    assert ws.cell(row=fim + 3, column=8).value == "1."
+    assert ws.cell(row=fim + 3, column=8).value == "3/4."
     assert ws.cell(row=fim + 3, column=9).value == texto
     wi = wb["ROTA_INT"]
     assert wi.cell(row=8 + 2, column=2).value == "PENDÊNCIAS (FALTA PESO)"
@@ -258,3 +259,53 @@ def test_dia_vazio_deixa_uma_linha_em_branco(modelo, tmp_path):
     assert wb["ROTAS_CAP"].tables["Tabela214"].ref == "B8:I9"
     assert wb["PESO_CAP"].tables["Tabela4"].ref == "B5:H6"
     assert verificar_tabelas(wb) == []
+
+
+def _contar_como_countif(ws, tabela):
+    """O que COUNTIF(tabela[VEICULO], cabeçalho) contaria para cada cabeçalho B1..F1."""
+    from openpyxl.utils.cell import range_boundaries
+    c1, l1, c2, l2 = range_boundaries(ws.tables[tabela].ref)
+    col = next(c for c in range(c1, c2 + 1) if "VEIC" in str(ws.cell(row=l1, column=c).value).upper())
+    valores = [ws.cell(row=r, column=col).value for r in range(l1 + 1, l2 + 1)]
+    return {ws.cell(row=1, column=j).value: valores.count(ws.cell(row=1, column=j).value) for j in range(2, 7)}
+
+
+def test_veiculo_bate_com_os_contadores_do_modelo(modelo, tmp_path):
+    resultado, itens = cenario()
+    resultado.carros.append(Carro("CAPITAL", "TRUCK", [item("5", 12000)]))
+    resultado.carros.append(Carro("INTERIOR", "TOCO", [item("42", 8000, regiao="INTERIOR")]))
+    saida = str(tmp_path / "saida.xlsx")
+    exportar_dia(resultado, itens, modelo, saida, DATA)
+    wb = load_workbook(saida)
+    assert _contar_como_countif(wb["ROTAS_CAP"], "Tabela214") == {
+        "3/4.": 1, "TOCO": 0, "TRUCK": 2, "BITRUCK": 0, "CARRETA": 0}
+    assert _contar_como_countif(wb["ROTA_INT"], "Tabela2") == {
+        "3/4.": 0, "TOCO": 1, "TRUCK": 0, "BITRUCK": 0, "CARRETA": 1}
+
+
+def test_nome_do_veiculo_vem_do_cabecalho_do_modelo(modelo, tmp_path):
+    wb = _abrir(modelo)
+    wb["ROTAS_CAP"]["B1"] = "3/4 X"
+    wb["ROTA_INT"]["F1"] = "CARRETA LS"
+    wb.save(modelo)
+    resultado, itens = cenario()
+    saida = str(tmp_path / "saida.xlsx")
+    exportar_dia(resultado, itens, modelo, saida, DATA)
+    wb = load_workbook(saida)
+    assert wb["ROTAS_CAP"]["H10"].value == "3/4 X" and wb["ROTAS_CAP"]["H9"].value == "TRUCK"
+    assert wb["ROTA_INT"]["H8"].value == "CARRETA LS"
+
+
+MODELO_REAL = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "Modelo_Rotas.xlsx")
+
+
+@pytest.mark.skipif(not os.path.exists(MODELO_REAL), reason="modelo real ausente")
+def test_modelo_real_contadores_contam_os_carros(tmp_path):
+    resultado, itens = cenario()
+    resultado.pendencias.append(Pendencia("CAPITAL", [item("484", 2000)], "3/4", 2300.0, "Precisamos de 2.3 tons"))
+    saida = str(tmp_path / "saida.xlsx")
+    exportar_dia(resultado, itens, MODELO_REAL, saida, DATA)
+    wb = load_workbook(saida)
+    assert _contar_como_countif(wb["ROTAS_CAP"], "Tabela214") == {
+        "3/4.": 1, "TOCO": 0, "TRUCK": 1, "BITRUCK": 0, "CARRETA": 0}
+    assert _contar_como_countif(wb["ROTA_INT"], "Tabela2")["CARRETA"] == 1
