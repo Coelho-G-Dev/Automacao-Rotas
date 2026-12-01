@@ -162,3 +162,19 @@ def test_bloco_pendencias_exportado_nao_vira_carro(tmp_path):
     dia = ler_arquivo_historico(saida)
     assert sorted((c.regiao, c.lojas, c.veiculo) for c in dia.carros) == [
         ("CAPITAL", ("11",), "TRUCK"), ("CAPITAL", ("16", "19"), "3/4"), ("INTERIOR", ("41",), "CARRETA")]
+
+
+def test_loja_com_nota_pendencia_de_ontem_continua_carro(fabrica_dia):
+    # Junho/2026: "18- Pendencia de ontem" na 1ª entrega é a loja 18, não o título do bloco.
+    arq = fabrica_dia("d.xlsx", cap=[([259], "TRUCK"), (["18- Pendencia de ontem ", 259], "TRUCK"),
+                                     (["96- Pendencia de ontem "], "TOCO")], peso_cap=[])
+    assert [c.lojas for c in ler_arquivo_historico(arq).carros] == [("259",), ("18", "259"), ("96",)]
+
+
+def test_linha_necessidade_de_tons_nao_vira_carro(fabrica_dia):
+    arq = fabrica_dia("d.xlsx", cap=[], peso_cap=[], int_=[([39, 251], 5)], peso_int=[])
+    wb = openpyxl.load_workbook(arq)
+    ws = wb["ROTA_INT"]
+    _escrever_linha(ws, LINHA_CABECALHO_ROTA + 3, 2, [503, 514, 520, 518, None, "Necessidade de 20 Tons "])
+    wb.save(arq)
+    assert [c.lojas for c in ler_arquivo_historico(arq).carros] == [("39", "251")]

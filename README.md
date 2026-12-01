@@ -20,7 +20,7 @@ A montagem imita o que o operador faz na planilha diária, e não um modelo de o
 
 - Todos os `.xlsx` de `Rotas/` são lidos, exceto temporários (`~$`) e arquivos com "Copia" ou "Teste" no nome. Os arquivos `Rotas dia ... (automatico).xlsx` são gravados fora de `Rotas/`, para que uma rota não revisada não vire histórico.
 - De cada arquivo sai, por região (Capital e Interior), a lista de carros (1ª a 4ª entrega mais veículo) e o peso de cada loja.
-- Pendências não são carros: a leitura para no título `PENDÊNCIAS` e pula linhas com "Precisa…", "Precisamos…", "falta…" ou "gerar mais", para que grupos que não embarcaram não ensinem pares nem faixas de peso.
+- Pendências não são carros: a leitura para no título `PENDÊNCIAS` (uma loja anotada como "18- Pendencia de ontem" continua sendo a loja 18) e pula linhas com "Precisa…", "Precisamos…", "falta…", "gerar mais" ou "Necessidade…", para que grupos que não embarcaram não ensinem pares nem faixas de peso.
 - Arquivos de conteúdo idêntico (o arquivo de ontem copiado com o nome de hoje) contam uma vez só; fica o de data mais recente e o console avisa `Dias com conteúdo idêntico: A = B`. O arquivo com a data do próprio dia da execução é ignorado, porque costuma ser a cópia de ontem ainda em edição.
 - O cache `historico_cache.json` tem versão; quando a leitura muda, ele é refeito sozinho. Se não puder ser gravado, o console avisa e a execução segue.
 - Duas lojas só podem ir no mesmo carro se já foram juntas pelo menos 2 vezes na mesma região. Num carro de 3 ou 4 lojas, todos os pares precisam ser permitidos.

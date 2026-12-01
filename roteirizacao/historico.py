@@ -61,19 +61,27 @@ def _colunas_entrega(linha) -> tuple[int, int] | None:
 
 
 _MARCAS_TITULO_PENDENCIA = ("PENDÊNCIA", "PENDENCIA")
-_MARCAS_LINHA_PENDENCIA = ("PRECIS", "FALTA", "GERAR MAIS")
+_MARCAS_LINHA_PENDENCIA = ("PRECIS", "FALTA", "GERAR MAIS", "NECESSIDADE")
 
 
 def _e_linha_pendencia(linha) -> bool:
-    """Linha de grupo que não embarcou ("Precisa gerar mais 6 tons", "Precisamos de ...", "falta peso")."""
+    """Linha de grupo que não embarcou ("Precisa gerar mais 6 tons", "Precisamos de ...",
+    "falta peso", "Necessidade de 20 Tons")."""
     return any(m in _texto(c) for c in linha for m in _MARCAS_LINHA_PENDENCIA)
+
+
+def _e_titulo_pendencias(celula) -> bool:
+    """Título do bloco de pendências ("PENDÊNCIAS (FALTA PESO)"); uma loja anotada como
+    "18- Pendencia de ontem" é a loja 18, não título."""
+    return normalizar_loja(celula) is None and any(m in _texto(celula) for m in _MARCAS_TITULO_PENDENCIA)
 
 
 def _ler_carros(linhas: list, regiao: str) -> list[CarroHistorico]:
     """Lê os carros de todos os blocos de cabeçalho da área esquerda da aba; as tabelas
     à direita (primeira ENTREGA em coluna mais à direita) são ignoradas. Um bloco termina no
-    título de pendências (texto com PENDÊNCIA na 1ª coluna de entrega, como o exportador grava)
-    e linhas com texto de pendência (PRECIS / FALTA / GERAR MAIS) são puladas: são grupos que
+    título de pendências (texto com PENDÊNCIA na 1ª coluna de entrega que não é código de loja,
+    como o exportador grava) e linhas com texto de pendência (PRECIS / FALTA / GERAR MAIS /
+    NECESSIDADE) são puladas: são grupos que
     não embarcaram e não podem ensinar pares nem faixas de peso."""
     cabecalhos = {i: r for i, l in enumerate(linhas) if (r := _colunas_entrega(l))}
     if not cabecalhos:
@@ -88,7 +96,7 @@ def _ler_carros(linhas: list, regiao: str) -> list[CarroHistorico]:
             outro = _colunas_entrega(linha)
             if outro and outro[0] == esquerda:
                 break
-            if ini < len(linha) and any(m in _texto(linha[ini]) for m in _MARCAS_TITULO_PENDENCIA):
+            if ini < len(linha) and _e_titulo_pendencias(linha[ini]):
                 break
             if _e_linha_pendencia(linha):
                 continue
@@ -247,7 +255,7 @@ def _arquivo_ignorado(nome: str) -> bool:
     return nome.startswith("~$") or "copia" in baixo or "cópia" in baixo or "teste" in baixo
 
 
-VERSAO_CACHE = 2      # mude ao alterar a leitura dos arquivos: força reler tudo
+VERSAO_CACHE = 3      # mude ao alterar a leitura dos arquivos: força reler tudo
 
 
 def _ler_cache(caminho: str | None) -> dict:
