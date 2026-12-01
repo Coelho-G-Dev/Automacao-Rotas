@@ -59,9 +59,21 @@ def _colunas_entrega(linha) -> tuple[int, int] | None:
     return cols[0], fim
 
 
+_MARCAS_TITULO_PENDENCIA = ("PENDÊNCIA", "PENDENCIA")
+_MARCAS_LINHA_PENDENCIA = ("PRECIS", "FALTA", "GERAR MAIS")
+
+
+def _e_linha_pendencia(linha) -> bool:
+    """Linha de grupo que não embarcou ("Precisa gerar mais 6 tons", "Precisamos de ...", "falta peso")."""
+    return any(m in _texto(c) for c in linha for m in _MARCAS_LINHA_PENDENCIA)
+
+
 def _ler_carros(linhas: list, regiao: str) -> list[CarroHistorico]:
     """Lê os carros de todos os blocos de cabeçalho da área esquerda da aba; as tabelas
-    à direita (primeira ENTREGA em coluna mais à direita) são ignoradas."""
+    à direita (primeira ENTREGA em coluna mais à direita) são ignoradas. Um bloco termina no
+    título de pendências (texto com PENDÊNCIA na 1ª coluna de entrega, como o exportador grava)
+    e linhas com texto de pendência (PRECIS / FALTA / GERAR MAIS) são puladas: são grupos que
+    não embarcaram e não podem ensinar pares nem faixas de peso."""
     cabecalhos = {i: r for i, l in enumerate(linhas) if (r := _colunas_entrega(l))}
     if not cabecalhos:
         return []
@@ -75,6 +87,10 @@ def _ler_carros(linhas: list, regiao: str) -> list[CarroHistorico]:
             outro = _colunas_entrega(linha)
             if outro and outro[0] == esquerda:
                 break
+            if ini < len(linha) and any(m in _texto(linha[ini]) for m in _MARCAS_TITULO_PENDENCIA):
+                break
+            if _e_linha_pendencia(linha):
+                continue
             lojas = tuple(l for l in (normalizar_loja(c) for c in linha[ini:fim + 1]) if l)
             if lojas:
                 veiculo = normalizar_veiculo(linha[col_veic]) if col_veic < len(linha) else None

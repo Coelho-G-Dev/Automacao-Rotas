@@ -123,3 +123,42 @@ def test_duas_abas_rota_e_peso_na_mesma_regiao(fabrica_dia):
     dia = ler_arquivo_historico(arq)
     assert [c.lojas for c in dia.carros] == [("11",), ("16",)]
     assert dia.pesos["CAPITAL"]["11"] == pytest.approx(200.0)
+
+
+def test_bloco_inferior_de_pendencia_do_operador_nao_vira_carro(fabrica_dia):
+    arq = fabrica_dia("d.xlsx", cap=[], peso_cap=[], int_=[([39, 251], 5)], peso_int=[])
+    wb = openpyxl.load_workbook(arq)
+    ws = wb["ROTA_INT"]
+    cab = ["1ª ENTREGA ", "2ª ENTREGA ", "3ª ENTREGA", "4ª ENTREGA", "SEPARAÇÃO", "DATA", "VEICULO "]
+    _escrever_linha(ws, LINHA_CABECALHO_ROTA + 4, 2, cab)
+    _escrever_linha(ws, LINHA_CABECALHO_ROTA + 5, 2, [503, 514, 518, 520, None, "Precisa gerar mais 6 tons", "CARRETA"])
+    _escrever_linha(ws, LINHA_CABECALHO_ROTA + 6, 2, [439, 457, None, None, None, "falta peso", "TOCO"])
+    wb.save(arq)
+    carros = ler_arquivo_historico(arq).carros
+    assert [c.lojas for c in carros] == [("39", "251")]
+
+
+def test_bloco_pendencias_exportado_nao_vira_carro(tmp_path):
+    import datetime
+    from roteirizacao.exportar import exportar_dia
+    from roteirizacao.modelos import Carro, ItemCarga, Pendencia, ResultadoDia
+
+    def item(filial, peso, regiao="CAPITAL"):
+        return ItemCarga(filial=filial, nome=f"{filial} - LOJA", regiao=regiao, corredor="", peso=peso,
+                         peso_hoje=peso, peso_urgente=0.0, peso_aereo=0.0, peso_encarte=0.0,
+                         qtd_itens=1, quantidade=1.0)
+
+    modelo = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "Modelo_Rotas.xlsx")
+    i11, i16, i19, i41 = item("11", 12000), item("16", 3000), item("19", 2500), item("41", 25000, "INTERIOR")
+    p484, p503 = item("484", 2057), item("503", 9400, "INTERIOR")
+    resultado = ResultadoDia(
+        [Carro("CAPITAL", "TRUCK", [i11]), Carro("CAPITAL", "3/4", [i16, i19]),
+         Carro("INTERIOR", "CARRETA", [i41])],
+        [Pendencia("CAPITAL", [p484], "3/4", 2243.0, "Precisamos de 2.2 tons para bater peso de 3/4"),
+         Pendencia("INTERIOR", [p503], "BITRUCK", 5200.0, "Precisamos de 5.2 tons para bater peso de BITRUCK")],
+        [])
+    saida = str(tmp_path / "Rotas dia 01-12 (automatico).xlsx")
+    exportar_dia(resultado, [i11, i16, i19, i41, p484, p503], modelo, saida, datetime.date(2026, 12, 1))
+    dia = ler_arquivo_historico(saida)
+    assert sorted((c.regiao, c.lojas, c.veiculo) for c in dia.carros) == [
+        ("CAPITAL", ("11",), "TRUCK"), ("CAPITAL", ("16", "19"), "3/4"), ("INTERIOR", ("41",), "CARRETA")]
