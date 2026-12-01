@@ -89,7 +89,7 @@ def test_cache_descarta_arquivo_removido(fabrica_dia, tmp_path):
     import os
     os.remove(arq)
     assert carregar_historico(str(tmp_path), str(cache)).dias == []
-    assert json.loads(cache.read_text(encoding="utf-8")) == {}
+    assert json.loads(cache.read_text(encoding="utf-8")) == {"versao": historico.VERSAO_CACHE, "arquivos": {}}
 
 
 def test_cache_corrompido_e_reconstruido(fabrica_dia, tmp_path):
@@ -143,3 +143,58 @@ def test_veiculo_com_menos_de_8_carros_usa_padrao(fabrica_dia, tmp_path):
     res = calcular_faixas(carregar_historico(str(tmp_path), None))
     assert [f.veiculo for f in res["INTERIOR"]] == ["3/4", "TOCO", "TRUCK", "BITRUCK", "CARRETA"]
     assert {f.veiculo: (f.minimo, f.maximo) for f in res["CAPITAL"]} == FAIXAS_PADRAO
+
+
+def test_cache_grava_versao(fabrica_dia, tmp_path):
+    import json
+    cache = tmp_path / "h.json"
+    fabrica_dia("Rotas dia 01-11.xlsx", cap=[([11, 502], "3.")], peso_cap=[])
+    carregar_historico(str(tmp_path), str(cache))
+    dados = json.loads(cache.read_text(encoding="utf-8"))
+    assert dados["versao"] == historico.VERSAO_CACHE and "Rotas dia 01-11.xlsx" in dados["arquivos"]
+
+
+def test_cache_sem_versao_e_reconstruido(fabrica_dia, tmp_path):
+    import json
+    import os
+    cache = tmp_path / "h.json"
+    arq = fabrica_dia("Rotas dia 01-11.xlsx", cap=[([11, 502], "3.")], peso_cap=[])
+    st = os.stat(arq)
+    falso = {"arquivo": "Rotas dia 01-11.xlsx", "carros": [{"regiao": "CAPITAL", "lojas": ["7", "8"], "veiculo": None}],
+             "pesos": {}, "geracao": {}}
+    cache.write_text(json.dumps({"Rotas dia 01-11.xlsx": {"mtime": st.st_mtime, "size": st.st_size, "dia": falso}}),
+                     encoding="utf-8")
+    h = carregar_historico(str(tmp_path), str(cache))
+    assert h.freq("CAPITAL", "11", "502") == 1 and h.freq("CAPITAL", "7", "8") == 0
+
+
+def test_cache_de_outra_versao_e_reconstruido(fabrica_dia, tmp_path):
+    import json
+    import os
+    cache = tmp_path / "h.json"
+    arq = fabrica_dia("Rotas dia 01-11.xlsx", cap=[([11, 502], "3.")], peso_cap=[])
+    st = os.stat(arq)
+    falso = {"arquivo": "Rotas dia 01-11.xlsx", "carros": [{"regiao": "CAPITAL", "lojas": ["7", "8"], "veiculo": None}],
+             "pesos": {}, "geracao": {}}
+    cache.write_text(json.dumps({"versao": 1, "arquivos": {
+        "Rotas dia 01-11.xlsx": {"mtime": st.st_mtime, "size": st.st_size, "dia": falso}}}), encoding="utf-8")
+    h = carregar_historico(str(tmp_path), str(cache))
+    assert h.freq("CAPITAL", "11", "502") == 1 and h.freq("CAPITAL", "7", "8") == 0
+
+
+def test_cache_com_entrada_invalida_nao_quebra(fabrica_dia, tmp_path):
+    import json
+    cache = tmp_path / "h.json"
+    fabrica_dia("Rotas dia 01-11.xlsx", cap=[([11, 502], "3.")], peso_cap=[])
+    cache.write_text(json.dumps({"versao": historico.VERSAO_CACHE, "arquivos": {"Rotas dia 01-11.xlsx": "x"}}),
+                     encoding="utf-8")
+    assert carregar_historico(str(tmp_path), str(cache)).freq("CAPITAL", "11", "502") == 1
+
+
+def test_cache_sem_permissao_de_escrita_avisa_e_segue(fabrica_dia, tmp_path, capsys):
+    fabrica_dia("Rotas dia 01-11.xlsx", cap=[([11, 502], "3.")], peso_cap=[])
+    cache = tmp_path / "cache_e_pasta"
+    cache.mkdir()                                   # abrir uma pasta para escrita falha com OSError
+    h = carregar_historico(str(tmp_path), str(cache))
+    assert h.freq("CAPITAL", "11", "502") == 1
+    assert "[AVISO] Não foi possível gravar o cache" in capsys.readouterr().out

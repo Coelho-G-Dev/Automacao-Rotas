@@ -206,15 +206,30 @@ def _arquivo_ignorado(nome: str) -> bool:
     return nome.startswith("~$") or "copia" in baixo or "cópia" in baixo or "teste" in baixo
 
 
+VERSAO_CACHE = 2      # mude ao alterar a leitura dos arquivos: força reler tudo
+
+
 def _ler_cache(caminho: str | None) -> dict:
+    """Entradas por arquivo do cache; versão ausente/diferente ou arquivo ilegível = cache vazio."""
     if not caminho or not os.path.exists(caminho):
         return {}
     try:
         with open(caminho, encoding="utf-8") as f:
             dados = json.load(f)
-        return dados if isinstance(dados, dict) else {}
     except (OSError, ValueError):
         return {}
+    if not isinstance(dados, dict) or dados.get("versao") != VERSAO_CACHE:
+        return {}
+    arquivos = dados.get("arquivos")
+    return arquivos if isinstance(arquivos, dict) else {}
+
+
+def _gravar_cache(caminho: str, arquivos: dict) -> None:
+    try:
+        with open(caminho, "w", encoding="utf-8") as f:
+            json.dump({"versao": VERSAO_CACHE, "arquivos": arquivos}, f, ensure_ascii=False)
+    except OSError as erro:
+        print(f"[AVISO] Não foi possível gravar o cache do histórico em '{caminho}' ({erro}); seguindo sem ele.")
 
 
 def _dia_de_json(d: dict) -> DiaHistorico:
@@ -251,7 +266,7 @@ def carregar_historico(pasta: str, caminho_cache: str | None, excluir: frozenset
             continue
         stat = os.stat(caminho)
         entrada = antigo.get(nome)
-        if entrada and entrada.get("mtime") == stat.st_mtime and entrada.get("size") == stat.st_size:
+        if isinstance(entrada, dict) and entrada.get("mtime") == stat.st_mtime and entrada.get("size") == stat.st_size:
             try:
                 dia = _dia_de_json(entrada["dia"])
             except (KeyError, TypeError):
@@ -271,8 +286,7 @@ def carregar_historico(pasta: str, caminho_cache: str | None, excluir: frozenset
         if nome not in excluir:
             dias.append(dia)
     if caminho_cache and novo != antigo:
-        with open(caminho_cache, "w", encoding="utf-8") as f:
-            json.dump(novo, f, ensure_ascii=False)
+        _gravar_cache(caminho_cache, novo)
     return Historico(dias)
 
 
