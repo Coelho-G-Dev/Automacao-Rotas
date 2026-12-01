@@ -86,7 +86,9 @@ class _MontagemRegiao:
             fecham = self._fecham(grupo)
             if not fecham or sum(i.peso for i in grupo) < piso:
                 continue
-            chave = (-sum(peso_chave(i) for i in grupo), -self.regras.freq_grupo(self.regiao, grupo),
+            # desempate após o peso-chave: URGENTE preferido sobre NO PRAZO/SOBRA (spec 6.4.1)
+            chave = (-sum(peso_chave(i) for i in grupo), -sum(i.peso_urgente for i in grupo),
+                     -self.regras.freq_grupo(self.regiao, grupo),
                      VEICULOS.index(fecham[0]), len(grupo), _assinatura(grupo))
             if melhor is None or chave < melhor[0]:
                 melhor = (chave, grupo, fecham[0])

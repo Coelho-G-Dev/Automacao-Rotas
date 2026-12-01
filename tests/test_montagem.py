@@ -240,3 +240,13 @@ def test_resultado_deterministico():
     assert resumo(a) == resumo(b)
     assert [[i.filial for i in p.itens] for p in a.pendencias] == \
            [[i.filial for i in p.itens] for p in b.pendencias]
+
+
+def test_complemento_urgente_preferido_sobre_no_prazo():
+    # 12 (NO PRAZO) e 13 (URGENTE) fecham o TRUCK com a 11 e têm a mesma frequência;
+    # sem o desempate por URGENTE, a assinatura escolheria a 12.
+    prazo = it("12", 3000, hoje=False)
+    urgente = it("13", 3000, hoje=False, urgente=3000)
+    res = montar_dia([it("11", 8000), prazo, urgente], regras({("11", "12"): 5, ("11", "13"): 5}))
+    assert resumo(res)[0] == ("TRUCK", ["11", "13"])
+    assert [i.filial for i in res.nao_alocados] == ["12"]
