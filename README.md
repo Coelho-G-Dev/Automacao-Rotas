@@ -72,7 +72,7 @@ As entregas do Interior são agrupadas respeitando os eixos de transporte:
 
 O comando grava `Rotas dia DD-MM (automatico).xlsx` na pasta do projeto, a partir de `Modelo_Rotas.xlsx`. O modelo mantém as tabelas, fórmulas e formatação do arquivo diário. O script só preenche os dados:
 
-- **`ROTAS_CAP` e `ROTA_INT`**: um carro por linha, com 1ª a 4ª entrega, SEPARAÇÃO (AMBOS, SEPARAÇÃO ou RETIRADA), DATA, VEICULO (`1.` = 3/4, `2.` = Toco, `3.` = Truck, `4.` = Bitruck, `5.` = Carreta) e observação. Abaixo da tabela ficam as pendências.
+- **`ROTAS_CAP` e `ROTA_INT`**: um carro por linha, com 1ª a 4ª entrega, SEPARAÇÃO (AMBOS, SEPARAÇÃO ou RETIRADA), DATA, VEICULO (código 1 = 3/4, 2 = Toco, 3 = Truck, 4 = Bitruck, 5 = Carreta; texto `3.` em ROTAS_CAP, inteiro `3` em ROTA_INT) e observação. Abaixo da tabela ficam as pendências.
 - **`PESO_CAP` e `PESO__INT`**: uma linha por loja (duas quando há divisão PICK/AÉREO), com itens, quantidade, peso, número do carro, categoria e geração (HOJE ou SOBRA). Lojas sem carro ficam com a coluna ROTA vazia.
 
 O operador confere o arquivo, ajusta o que for preciso e salva a versão final em `Rotas/`, que passa a fazer parte do histórico.
@@ -107,7 +107,13 @@ Ou no Windows executando o arquivo `executar_roteirizacao.bat`.
 py -m pytest
 ```
 
-Os testes ficam em `tests/` e cobrem leitura do histórico, combinações e bloqueios, montagem dos carros, exportação e o fluxo completo. O script `scripts/benchmark_historico.py` (a ser adicionado) compara as rotas geradas com os dias reais do histórico.
+Os testes ficam em `tests/` e cobrem leitura do histórico, combinações e bloqueios, montagem dos carros, exportação e o fluxo completo. Para validar as rotas geradas contra o histórico real:
+
+```bash
+py scripts/benchmark_historico.py --ultimos 20
+```
+
+O script treina com todos os dias de `Rotas/` menos o dia testado (leave-one-out), monta as rotas daquele dia e imprime, por dia, o % do peso de HOJE roteirizado, carros reais vs. automáticos, % de carros idênticos, % de carros com no máximo 1 loja de diferença e `pares_proibidos` (que deve ser 0). Termina com código 1 se algum dia tiver par proibido. Opções: `--ultimos N` (padrão 20) e `--pasta Rotas`. É somente leitura.
 
 ---
 
