@@ -70,7 +70,7 @@ As entregas do Interior são agrupadas respeitando os eixos de transporte:
 
 ## Estrutura da Planilha Gerada
 
-O comando grava `Rotas dia DD-MM (automatico).xlsx` na pasta do projeto, a partir de `Modelo_Rotas.xlsx`. O modelo mantém as tabelas, fórmulas e formatação do arquivo diário. O script só preenche os dados:
+O comando grava `Rotas dia DD-MM (automatico).xlsx` na pasta do projeto, a partir de `Modelo_Rotas.xlsx`. Se esse arquivo já existir (por exemplo, já revisado), ele não é sobrescrito: a nova execução grava `(automatico 2)`, `(automatico 3)` e assim por diante, e mostra o caminho no console. O modelo mantém as tabelas, fórmulas e formatação do arquivo diário. O script só preenche os dados:
 
 - **`ROTAS_CAP` e `ROTA_INT`**: um carro por linha, com 1ª a 4ª entrega, SEPARAÇÃO (AMBOS, SEPARAÇÃO ou RETIRADA), DATA, VEICULO (o nome do veículo exatamente como nos cabeçalhos dos contadores B1:F1 do modelo: `3/4.`, `TOCO`, `TRUCK`, `BITRUCK`, `CARRETA`, para os contadores COUNTIF e o TOTAL funcionarem) e observação. Abaixo da tabela ficam as pendências.
 - **`PESO_CAP` e `PESO__INT`**: uma linha por loja (duas quando há divisão PICK/AÉREO), com itens, quantidade, peso, número do carro, categoria e geração (HOJE ou SOBRA). Lojas sem carro ficam com a coluna ROTA vazia.

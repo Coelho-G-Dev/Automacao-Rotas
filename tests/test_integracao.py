@@ -92,3 +92,15 @@ def test_historico_ignora_arquivo_do_dia_da_execucao(monkeypatch, ambiente):
     monkeypatch.setattr(automacao, "carregar_historico", espia)
     assert automacao.executar_roteirizacao(**ambiente) is True
     assert chamadas and chamadas[0].get("ignorar_data") == DATA
+
+
+def test_nao_sobrescreve_saida_existente(tmp_path, capsys, ambiente):
+    existente = tmp_path / "Rotas dia 01-12 (automatico).xlsx"
+    existente.write_bytes(b"revisado pelo operador")
+    assert automacao.executar_roteirizacao(**ambiente) is True
+    assert existente.read_bytes() == b"revisado pelo operador"
+    segunda = tmp_path / "Rotas dia 01-12 (automatico 2).xlsx"
+    assert segunda.exists() and str(segunda) in capsys.readouterr().out
+    assert automacao.executar_roteirizacao(**ambiente) is True
+    assert (tmp_path / "Rotas dia 01-12 (automatico 3).xlsx").exists()
+    assert existente.read_bytes() == b"revisado pelo operador"

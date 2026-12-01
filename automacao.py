@@ -391,6 +391,18 @@ def _imprimir_resumo(resultado, itens, caminho_saida):
     print("=" * 80)
 
 
+def caminho_saida_livre(pasta_saida: str, data: date) -> str:
+    """'Rotas dia DD-MM (automatico).xlsx'; se já existir (o operador pode ter revisado),
+    usa '(automatico 2)', '(automatico 3)', ... sem nunca sobrescrever."""
+    base = f"Rotas dia {data:%d-%m} (automatico"
+    caminho = os.path.join(pasta_saida, base + ").xlsx")
+    n = 2
+    while os.path.exists(caminho):
+        caminho = os.path.join(pasta_saida, f"{base} {n}).xlsx")
+        n += 1
+    return caminho
+
+
 def executar_roteirizacao(
     caminho_entrada: str = ARQUIVO_ENTRADA_PADRAO,
     pasta_saida: str = DIRETORIO_BASE,
@@ -414,7 +426,7 @@ def executar_roteirizacao(
         return False
 
     data = data or date.today()
-    caminho_saida = os.path.join(pasta_saida, f"Rotas dia {data:%d-%m} (automatico).xlsx")
+    caminho_saida = caminho_saida_livre(pasta_saida, data)
 
     try:
         aba_correta, linha_cabecalho = localizar_aba_e_cabecalho(caminho_entrada)
@@ -442,7 +454,7 @@ def executar_roteirizacao(
         print("[INFO] Montando os carros do dia...")
         resultado = montar_dia(itens, regras)
 
-        print(f"[INFO] Gravando planilha em: '{os.path.basename(caminho_saida)}'...")
+        print(f"[INFO] Gravando planilha em: '{caminho_saida}'...")
         exportar_dia(resultado, itens, caminho_modelo, caminho_saida, data)
 
         _imprimir_resumo(resultado, itens, caminho_saida)

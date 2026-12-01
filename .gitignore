@@ -63,4 +63,4 @@ scratch/*
 
 # Cache do histórico e saídas automáticas
 historico_cache.json
-Rotas dia * (automatico).xlsx
+Rotas dia * (automatico*).xlsx
