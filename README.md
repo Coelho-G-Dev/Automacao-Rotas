@@ -8,42 +8,50 @@
 
 Script em Python para automação da roteirização e consolidação de cargas da expedição de produtos frigorificados (resfriados e congelados) a partir dos relatórios de separação do ERP.
 
-O objetivo principal é eliminar a perda de frete (subutilização da capacidade contratada) sem ultrapassar os limites físicos dos veículos, respeitando os corredores rodoviários, restrições físicas de docas e os ciclos de geração de cada filial.
+O objetivo é reproduzir a montagem de carros do operador: usar as combinações de lojas e as faixas de peso do histórico, respeitar as restrições de veículo de cada loja e apontar o que falta de peso para fechar cada carro.
 
 ---
 
-## Modelo Matemático e Regras de Decisão
+## Como as rotas são montadas
 
-O motor combinatorial busca maximizar a taxa de ocupação dos veículos despachados, priorizando o despacho mandatório dos pedidos gerados no dia corrente e utilizando as sobras de ciclos anteriores para complementar o peso operacional:
+A montagem imita o que o operador faz na planilha diária, e não um modelo de otimização. As combinações e as faixas de peso vêm do histórico real, lido da pasta `Rotas/`.
 
-$$\max \sum_{v \in V} \left( P_{\text{hoje}}(v) + P_{\text{sobra}}(v) \right)$$
+### Histórico e combinações permitidas
 
-### Restrições Operacionais
+- Todos os `.xlsx` de `Rotas/` são lidos, exceto temporários (`~$`) e arquivos com "Copia" ou "Teste" no nome. Os arquivos `Rotas dia ... (automatico).xlsx` são gravados fora de `Rotas/`, para que uma rota não revisada não vire histórico.
+- De cada arquivo sai, por região (Capital e Interior), a lista de carros (1ª a 4ª entrega mais veículo) e o peso de cada loja.
+- Duas lojas só podem ir no mesmo carro se já foram juntas pelo menos 2 vezes na mesma região. Num carro de 3 ou 4 lojas, todos os pares precisam ser permitidos.
+- `Bloqueios_Combinacao.xlsx` (colunas Loja A, Loja B, Motivo) tem prioridade sobre o histórico. Na primeira execução é criado com o par 34 + 30. O operador pode editar o arquivo.
+- Loja sem histórico: na Capital sai sozinha se fechar um veículo, senão vai para as pendências. No Interior pode combinar com lojas do mesmo corredor do cadastro.
+- O resultado da leitura fica em `historico_cache.json` e só é recalculado quando um arquivo de `Rotas/` muda.
 
-1. **Condição de Piso Mínimo (Prevenção de Frete Morto)**:
-   $$P_{\text{carga}}(v) \ge P_{\text{piso}}(v)$$
-   Garante que nenhum caminhão saia subutilizado (ex: Toco $\ge 8.000\text{ kg}$, Truck $\ge 12.000\text{ kg}$, Carreta $\ge 24.000\text{ kg}$).
+### Faixas de peso por veículo
 
-2. **Condição de Teto Máximo com Tolerância Segura**:
-   $$P_{\text{carga}}(v) \le C_{\text{nominal}}(v) + \Delta_{\text{tol}}$$
-   Onde a tolerância máxima permitida para viabilizar o fechamento da rota é de $\Delta_{\text{tol}} = 100\text{ kg}$.
-   $$\text{Se } P_{\text{carga}}(v) > C_{\text{nominal}}(v) + 100\text{ kg} \implies \text{Bloqueio Imediato por Risco de Quebra}$$
+Para cada região e veículo, a faixa vai do percentil 5 ao 95 dos pesos do histórico. O Bitruck vai até o máximo já visto. Com menos de 8 carros no histórico para um veículo, vale a faixa padrão de `roteirizacao/config.py`. Uma carga que cai entre duas faixas tenta outras parceiras e, se nada fechar, vai para as pendências.
 
-3. **Limite de Paradas por Veículo**:
-   $$N_{\text{lojas}}(v) \le 4 \quad (\forall v \in V)$$
-   Na Capital, para Carreta exclusiva de alto volume, adota-se $N_{\text{lojas}}(v) = 1$.
+### Montagem do dia
+
+1. As lojas com pedido de HOJE são as âncoras, da mais pesada para a mais leve. O URGENTE viaja junto com o HOJE.
+2. Cada âncora recebe parceiras permitidas e ainda livres, até 4 entregas, de modo que o peso caia na faixa de um veículo permitido pelo cadastro. Desempate: mais peso de HOJE, combinação mais frequente no histórico, menor veículo.
+3. Lojas só com SOBRA entram como complemento. Um carro só de SOBRA só sai com 12 t ou mais.
+4. PICK e AÉREO: a loja só é dividida quando o AÉREO sozinho fecha um carro. O AÉREO sai em carro próprio (SEPARAÇÃO = RETIRADA) e o PICK volta para a montagem (SEPARAÇÃO = SEPARAÇÃO).
+5. O que não fecha carro vai para as pendências, com a observação "Precisamos de X tons para bater peso de <VEÍCULO>".
 
 ---
 
 ## Parâmetros da Frota
 
-| Veículo | Piso Operacional ($P_{\text{piso}}$) | Capacidade Nominal ($C_{\text{nom}}$) | Teto Máximo Permissível ($C_{\text{nom}} + 100\text{ kg}$) | Atuação |
-| :--- | :---: | :---: | :---: | :--- |
-| **3/4** | $5.000\text{ kg}$ | $6.000\text{ kg}$ | $6.100\text{ kg}$ | Exclusivo Capital (docas estreitas / rotas urbanas) |
-| **Toco** | $8.000\text{ kg}$ | $9.000\text{ kg}$ | $9.100\text{ kg}$ | Capital e Interior |
-| **Truck** | $12.000\text{ kg}$ | $14.000\text{ kg}$ | $14.100\text{ kg}$ | Capital e Interior |
-| **Bitruck** | $15.500\text{ kg}$ | $16.000\text{ kg}$ | $16.100\text{ kg}$ | Capital e Interior (exceto filiais com restrição) |
-| **Carreta** | $24.000\text{ kg}$ | $28.000\text{ kg}$ | $28.100\text{ kg}$ | Interior ($\le 4$ paradas) e Capital ($1$ parada) |
+Os valores abaixo são os padrões usados quando o histórico tem poucos carros do veículo. Com histórico suficiente, as faixas são recalculadas a cada execução.
+
+| Veículo | Faixa padrão (kg) | Atuação |
+| :--- | :---: | :--- |
+| **3/4** | 5.000 a 6.100 | Capital |
+| **Toco** | 8.000 a 9.100 | Capital e Interior |
+| **Truck** | 12.000 a 14.100 | Capital e Interior |
+| **Bitruck** | 15.500 a 16.100 | Capital e Interior (exceto lojas com restrição) |
+| **Carreta** | 24.000 a 28.100 | Interior e Capital (1 loja, ou par que já saiu em Carreta no histórico) |
+
+Valem também o limite de 4 entregas por carro e as restrições de veículo do `Cadastro_Lojas_Enderecos.xlsx`.
 
 ---
 
@@ -56,20 +64,18 @@ As entregas do Interior são agrupadas respeitando os eixos de transporte:
 - **Corredor 3 (BR-222 / Baixo Parnaíba)**: Itapecuru, Vargem Grande, Chapadinha, Urbano Santos, Coelho Neto e Parnaíba (PI).
 - **Corredor 4 (Centro / BR-135 e BR-316)**: Miranda do Norte, São Mateus, Coroatá, Codó.
 - **Corredor 5 (Leste / BR-316)**: Caxias, Timon, Teresina (PI), Floriano (PI).
-- **Polo Transferência Ceará**: Fortaleza e região metropolitana, Sobral, Piripiri (PI) — exclusivo Carreta ($28.000\text{ kg}$).
+- **Polo Transferência Ceará**: Fortaleza e região metropolitana, Sobral, Piripiri (PI) — exclusivo Carreta.
 
 ---
 
 ## Estrutura da Planilha Gerada
 
-O processamento gera o arquivo `Prototipo_Rotas_Frios.xlsx` estruturado em 6 abas operacionais:
+O comando grava `Rotas dia DD-MM (automatico).xlsx` na pasta do projeto, a partir de `Modelo_Rotas.xlsx`. O modelo mantém as tabelas, fórmulas e formatação do arquivo diário. O script só preenche os dados:
 
-- **`ROTAS_CAP`**: Espelho operacional da expedição Capital.
-- **`ROTA_INT`**: Espelho operacional do Interior com agrupamento por corredores.
-- **`Roteirização Consolidada`**: Resumo das rotas aprovadas, paradas, pesos e percentual de ocupação útil.
-- **`Detalhe Lojas e Endereços`**: Rastreabilidade analítica com status de ciclo (`DIAS_GERAÇÃO`), tipo de demanda e restrições veiculares.
-- **`Aguardando Geração (Bater Peso)`**: Lojas retidas para aguardar complementação de piso ou prevenir sobrecarga.
-- **`Sobras (Não Roteirizadas)`**: Saldo analítico de mercadorias pendentes de expedição.
+- **`ROTAS_CAP` e `ROTA_INT`**: um carro por linha, com 1ª a 4ª entrega, SEPARAÇÃO (AMBOS, SEPARAÇÃO ou RETIRADA), DATA, VEICULO (`1.` = 3/4, `2.` = Toco, `3.` = Truck, `4.` = Bitruck, `5.` = Carreta) e observação. Abaixo da tabela ficam as pendências.
+- **`PESO_CAP` e `PESO__INT`**: uma linha por loja (duas quando há divisão PICK/AÉREO), com itens, quantidade, peso, número do carro, categoria e geração (HOJE ou SOBRA). Lojas sem carro ficam com a coluna ROTA vazia.
+
+O operador confere o arquivo, ajusta o que for preciso e salva a versão final em `Rotas/`, que passa a fazer parte do histórico.
 
 ---
 
@@ -83,6 +89,7 @@ O processamento gera o arquivo `Prototipo_Rotas_Frios.xlsx` estruturado em 6 aba
 git clone https://github.com/Coelho-G-Dev/Automacao-Rotas.git
 cd Automacao-Rotas
 pip install -r requirements.txt
+pip install -r requirements-dev.txt   # somente para rodar os testes
 ```
 
 ### Execução
@@ -96,9 +103,11 @@ Ou no Windows executando o arquivo `executar_roteirizacao.bat`.
 
 ## Testes e Validação
 
-Os scripts de teste e simulação estão concentrados na pasta `scratch/`:
-- `scratch/executar_bateria_testes_rotas.py`: Suíte de testes com validação de restrições veiculares, pontos de peso, ciclos de pedidos e lojas âncora.
-- `scratch/benchmark_3dias_completo.py`: Comparativo de aderência entre as rotas automatizadas e o histórico real da operação.
+```bash
+py -m pytest
+```
+
+Os testes ficam em `tests/` e cobrem leitura do histórico, combinações e bloqueios, montagem dos carros, exportação e o fluxo completo. O script `scripts/benchmark_historico.py` (a ser adicionado) compara as rotas geradas com os dias reais do histórico.
 
 ---
 
