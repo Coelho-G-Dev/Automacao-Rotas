@@ -46,3 +46,21 @@ def fabrica_dia(tmp_path):
         wb.save(caminho)
         return str(caminho)
     return criar
+
+
+class HistFalso:
+    """Historico falso: frequência de pares, pares em Carreta e lojas com histórico."""
+
+    def __init__(self, freq=None, carreta=None, com_historico=()):
+        self._freq = {frozenset(k): v for k, v in (freq or {}).items()}
+        self._carreta = {frozenset(k): v for k, v in (carreta or {}).items()}
+        self._com = set(com_historico)
+
+    def freq(self, regiao, a, b):
+        return self._freq.get(frozenset((a, b)), 0)
+
+    def freq_carreta(self, regiao, a, b):
+        return self._carreta.get(frozenset((a, b)), 0)
+
+    def tem_historico(self, regiao, loja):
+        return loja in self._com
