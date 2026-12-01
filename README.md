@@ -99,6 +99,8 @@ O operador confere o arquivo, ajusta o que for preciso e salva a versão final e
 - Python 3.10 ou superior
 
 ### Instalação
+Os dados da empresa não ficam no repositório (`.gitignore`): pasta `Rotas/`, arquivos `Rotas*`, `Todas_as_Rotas*`, `Cadastro_Lojas_Enderecos.xlsx`, `Bloqueios_Combinacao.xlsx` e `Modelo_Rotas.xlsx`. Numa instalação nova, copie esses arquivos da máquina da operação. O `Modelo_Rotas.xlsx` também pode ser recriado a partir de um arquivo diário: `py scripts/criar_modelo_rotas.py "Rotas/Rotas dia 19-11  .xlsx" Modelo_Rotas.xlsx`. O `Bloqueios_Combinacao.xlsx` é criado sozinho na primeira execução.
+
 ```bash
 git clone https://github.com/Coelho-G-Dev/Automacao-Rotas.git
 cd Automacao-Rotas

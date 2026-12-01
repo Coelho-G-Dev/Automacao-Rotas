@@ -64,3 +64,15 @@ scratch/*
 # Cache do histórico e saídas automáticas
 historico_cache.json
 Rotas dia * (automatico*).xlsx
+
+# ==========================================
+# Dados privados da empresa (rotas, lojas e cadastro) — nunca versionar
+# ==========================================
+Rotas/
+Rotas*.xlsx
+Rotas*.xls
+Rotas*.pdf
+Todas_as_Rotas*
+Cadastro_Lojas_Enderecos*.xlsx
+Bloqueios_Combinacao.xlsx
+Modelo_Rotas.xlsx
