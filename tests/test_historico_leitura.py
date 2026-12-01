@@ -178,3 +178,8 @@ def test_linha_necessidade_de_tons_nao_vira_carro(fabrica_dia):
     _escrever_linha(ws, LINHA_CABECALHO_ROTA + 3, 2, [503, 514, 520, 518, None, "Necessidade de 20 Tons "])
     wb.save(arq)
     assert [c.lojas for c in ler_arquivo_historico(arq).carros] == [("39", "251")]
+
+
+@pytest.mark.parametrize("antiga,nova", [(410, "487"), ("412", "482"), (408.0, "484"), (" 409", "486")])
+def test_loja_renumerada_vira_numero_novo(antiga, nova):
+    assert normalizar_loja(antiga) == nova

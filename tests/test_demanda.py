@@ -72,3 +72,11 @@ def test_qtd_e_ordenacao():
     itens = construir_itens(df, {})
     assert [i.filial for i in itens] == ["3", "2", "1"]
     assert itens[2].qtd_itens == 3 and itens[2].quantidade == 2.5 and itens[1].qtd_itens == 0
+
+
+def test_pesquisa_retirada_e_aereo_reposicao_e_pick():
+    df = _df([{"PESOBRUTO": 700, "PESQUISA": "RETIRADA", "PESO_AEREO": 100},
+              {"PESOBRUTO": 300, "PESQUISA": "REPOSICAO", "PESO_AEREO": 0},
+              {"PESOBRUTO": 50, "PESQUISA": " retirada "}])
+    it = construir_itens(df, {})[0]
+    assert (it.peso, it.peso_aereo) == (1050, 750)

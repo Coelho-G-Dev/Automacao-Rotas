@@ -20,3 +20,9 @@ FAIXAS_PADRAO = {
     "BITRUCK": (15500, 16100),
     "CARRETA": (24000, 28100),
 }
+
+
+# Lojas que mudaram de número: número antigo -> número novo. O histórico e o relatório
+# do ERP passam a usar o número novo, para as combinações antigas continuarem valendo.
+# A 418 está em mudança: acrescente "418": "<novo>" quando o número sair.
+LOJAS_RENUMERADAS = {"410": "487", "412": "482", "408": "484", "409": "486"}

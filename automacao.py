@@ -36,6 +36,7 @@ from roteirizacao.restricoes import obter_restricoes_loja, CAPACIDADE_CARRETA, L
 from roteirizacao.historico import carregar_historico, calcular_faixas
 from roteirizacao.combinacoes import carregar_bloqueios, Regras
 from roteirizacao.demanda import construir_itens
+from roteirizacao.config import LOJAS_RENUMERADAS
 from roteirizacao.montagem import montar_dia
 from roteirizacao.exportar import exportar_dia
 
@@ -48,7 +49,8 @@ def formatar_codigo_filial(val) -> str:
     try:
         f = float(val)
         if f.is_integer():
-            return str(int(f))
+            codigo = str(int(f))
+            return LOJAS_RENUMERADAS.get(codigo, codigo)
         return str(f)
     except (ValueError, TypeError):
         return str(val).strip()

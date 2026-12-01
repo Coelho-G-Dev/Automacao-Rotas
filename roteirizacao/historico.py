@@ -23,9 +23,11 @@ def normalizar_loja(valor) -> str | None:
     if valor is None or isinstance(valor, bool):
         return None
     if isinstance(valor, (int, float)):
-        return str(int(valor)) if valor >= 0 and valor == int(valor) else None
-    m = _RE_LOJA.match(str(valor))
-    return str(int(m.group(1))) if m else None
+        loja = str(int(valor)) if valor >= 0 and valor == int(valor) else None
+    else:
+        m = _RE_LOJA.match(str(valor))
+        loja = str(int(m.group(1))) if m else None
+    return config.LOJAS_RENUMERADAS.get(loja, loja)
 
 
 def normalizar_veiculo(valor) -> str | None:
@@ -255,7 +257,7 @@ def _arquivo_ignorado(nome: str) -> bool:
     return nome.startswith("~$") or "copia" in baixo or "cópia" in baixo or "teste" in baixo
 
 
-VERSAO_CACHE = 3      # mude ao alterar a leitura dos arquivos: força reler tudo
+VERSAO_CACHE = 4      # mude ao alterar a leitura dos arquivos: força reler tudo
 
 
 def _ler_cache(caminho: str | None) -> dict:

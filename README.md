@@ -24,6 +24,7 @@ A montagem imita o que o operador faz na planilha diária, e não um modelo de o
 - Arquivos de conteúdo idêntico (o arquivo de ontem copiado com o nome de hoje) contam uma vez só; fica o de data mais recente e o console avisa `Dias com conteúdo idêntico: A = B`. O arquivo com a data do próprio dia da execução é ignorado, porque costuma ser a cópia de ontem ainda em edição.
 - O cache `historico_cache.json` tem versão; quando a leitura muda, ele é refeito sozinho. Se não puder ser gravado, o console avisa e a execução segue.
 - Duas lojas só podem ir no mesmo carro se já foram juntas pelo menos 2 vezes na mesma região. Num carro de 3 ou 4 lojas, todos os pares precisam ser permitidos.
+- Lojas que mudaram de número (410 → 487, 412 → 482, 408 → 484, 409 → 486) são lidas com o número novo, no histórico e no relatório do ERP, para as combinações antigas continuarem valendo. A lista fica em `LOJAS_RENUMERADAS`, em `roteirizacao/config.py`.
 - `Bloqueios_Combinacao.xlsx` (colunas Loja A, Loja B, Motivo) tem prioridade sobre o histórico. Na primeira execução é criado com o par 34 + 30. O operador pode editar o arquivo. Se a 1ª linha não tiver as colunas Loja A e Loja B, o console avisa e nenhum bloqueio é aplicado.
 - Loja sem histórico: na Capital sai sozinha se fechar um veículo, senão vai para as pendências. No Interior pode combinar com lojas do mesmo corredor do cadastro.
 - O resultado da leitura fica em `historico_cache.json` e só é recalculado quando um arquivo de `Rotas/` muda.
@@ -37,7 +38,7 @@ Para cada região e veículo, a faixa vai do percentil 5 ao 95 dos pesos do hist
 1. As lojas com pedido de HOJE são as âncoras, da mais pesada para a mais leve. O URGENTE viaja junto com o HOJE.
 2. Cada âncora recebe parceiras permitidas e ainda livres, até 4 entregas, de modo que o peso caia na faixa de um veículo permitido pelo cadastro. Desempate: mais peso de HOJE, combinação mais frequente no histórico, menor veículo.
 3. Lojas só com SOBRA entram como complemento. Um carro só de SOBRA só sai com 12 t ou mais.
-4. PICK e AÉREO: a loja só é dividida quando o AÉREO sozinho fecha um carro. O AÉREO sai em carro próprio (SEPARAÇÃO = RETIRADA) e o PICK volta para a montagem (SEPARAÇÃO = SEPARAÇÃO).
+4. PICK e AÉREO vêm da coluna PESQUISA do relatório do ERP: RETIRADA entra na regra do AÉREO e REPOSICAO na regra do PICK (sem a coluna PESQUISA, usa PESO_AEREO). A loja só é dividida quando o AÉREO sozinho fecha um carro. O AÉREO sai em carro próprio (SEPARAÇÃO = RETIRADA) e o PICK volta para a montagem (SEPARAÇÃO = SEPARAÇÃO).
 5. O que não fecha carro vai para as pendências, com a observação "Precisamos de X tons para bater peso de <VEÍCULO>".
 
 ---
@@ -125,7 +126,6 @@ Quando encontra uma loja nova, o script acrescenta a loja ao `Cadastro_Lojas_End
 ## Pontos em Validação
 
 - **Mix de veículos:** comparado com o histórico, o script usa mais Bitruck e Carreta e menos Truck, porque cada âncora (a loja mais pesada) é completada até a maior faixa que fecha. É o próximo ajuste de calibragem.
-- **Peso sem PICK/AÉREO:** quando o relatório do ERP não traz PESO_AEREO nem PIQUE para a loja, todo o peso é tratado como PICK (sem divisão).
 - **Encarte:** o peso de encarte considera os valores de PRIMEIRO a QUINTO do relatório.
 - **Pendências no histórico:** linhas anotadas com "Precisa…" são puladas na leitura; isso também descarta carros reais com observações como "PRECISA SER UM CARRO GRANDE".
 

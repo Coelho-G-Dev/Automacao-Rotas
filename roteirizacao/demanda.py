@@ -15,6 +15,15 @@ def _corredor(base_enderecos: dict, filial: str) -> str:
     return "" if valor in ("", "nan", "None") else valor
 
 
+def _peso_aereo(grp: pd.DataFrame, peso_linha: pd.Series, peso: float) -> float:
+    """PESQUISA = RETIRADA entra na regra do AÉREO; REPOSICAO (e o resto) na regra do PICK.
+    Sem a coluna PESQUISA, usa PESO_AEREO."""
+    if "PESQUISA" in grp.columns:
+        retirada = grp["PESQUISA"].astype(str).str.strip().str.upper().str.startswith("RETIRADA")
+        return float(peso_linha[retirada].sum())
+    return min(_soma(grp, "PESO_AEREO"), peso)
+
+
 def construir_itens(df_frios: pd.DataFrame, base_enderecos: dict) -> list[ItemCarga]:
     """Converte o ERP em um ItemCarga por filial."""
     itens: list[ItemCarga] = []
@@ -27,7 +36,7 @@ def construir_itens(df_frios: pd.DataFrame, base_enderecos: dict) -> list[ItemCa
         p_urg = float(peso_linha[dias.str.contains("03-URGENTE|URGENTE", case=False, na=False)].sum())
         peso = float(peso_linha.sum())
 
-        peso_aereo = min(_soma(grp, "PESO_AEREO"), peso)
+        peso_aereo = _peso_aereo(grp, peso_linha, peso)
         if "Aniversario.ENCARTE" in grp.columns:
             enc = grp["Aniversario.ENCARTE"].notna() & (grp["Aniversario.ENCARTE"].astype(str).str.strip() != "")
             peso_encarte = float(peso_linha[enc].sum())
