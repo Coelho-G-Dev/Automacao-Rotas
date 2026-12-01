@@ -113,7 +113,7 @@ Os testes ficam em `tests/` e cobrem leitura do histórico, combinações e bloq
 py scripts/benchmark_historico.py --ultimos 20
 ```
 
-O script treina com todos os dias de `Rotas/` menos o dia testado (leave-one-out), monta as rotas daquele dia e imprime, por dia, o % do peso de HOJE roteirizado, carros reais vs. automáticos, % de carros idênticos, % de carros com no máximo 1 loja de diferença e `pares_proibidos` (que deve ser 0). Termina com código 1 se algum dia tiver par proibido. Opções: `--ultimos N` (padrão 20) e `--pasta Rotas`. É somente leitura.
+O script treina com todos os dias de `Rotas/` menos o dia testado (leave-one-out), monta as rotas daquele dia e imprime, por dia, o % do peso de HOJE roteirizado, carros reais vs. automáticos, % de carros idênticos, % de carros com no máximo 1 loja de diferença e `pares_proibidos` (que deve ser 0). Termina com código 1 se algum dia tiver par proibido. Opções: `--ultimos N` (padrão 20) e `--pasta Rotas`. Não altera planilhas; pode atualizar o cache `historico_cache.json`.
 
 ---
 

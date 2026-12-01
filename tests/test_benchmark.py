@@ -52,3 +52,19 @@ def test_pct_peso_hoje_e_lojas_sem_peso():
     auto = _auto(["11"])
     r = comparar(real, auto, HistFalso(), set())
     assert r["pct_peso_hoje"] == 50.0 and r["lojas_sem_peso"] == 1
+
+
+def test_assinatura_dia_ignora_nome_do_arquivo():
+    from roteirizacao.benchmark import assinatura_dia
+    a = DiaHistorico("a.xlsx", [CarroHistorico("CAPITAL", ("11", "502"), "TOCO")], {"CAPITAL": {"11": 1.0}}, {})
+    b = DiaHistorico("b.xlsx", [CarroHistorico("CAPITAL", ("11", "502"), "TOCO")], {"CAPITAL": {"11": 1.0}}, {})
+    c = DiaHistorico("c.xlsx", [CarroHistorico("CAPITAL", ("11", "16"), "TOCO")], {"CAPITAL": {"11": 1.0}}, {})
+    assert assinatura_dia(a) == assinatura_dia(b) != assinatura_dia(c)
+
+
+def test_dias_de_treino_remove_alvo_e_gemeo():
+    from roteirizacao.benchmark import dias_de_treino
+    def d(nome, lojas):
+        return DiaHistorico(nome, [CarroHistorico("CAPITAL", lojas, "TOCO")], {"CAPITAL": {"11": 1.0}}, {})
+    alvo, gemeo, outro = d("a.xlsx", ("11", "502")), d("b.xlsx", ("11", "502")), d("c.xlsx", ("16", "19"))
+    assert dias_de_treino([alvo, gemeo, outro], alvo) == [outro]

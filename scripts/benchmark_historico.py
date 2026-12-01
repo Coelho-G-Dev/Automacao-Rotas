@@ -14,7 +14,7 @@ warnings.filterwarnings("ignore", message=".*Unknown extension.*")
 import pandas as pd  # noqa: E402
 
 from roteirizacao import config  # noqa: E402
-from roteirizacao.benchmark import comparar, demanda_do_dia  # noqa: E402
+from roteirizacao.benchmark import assinatura_dia, comparar, demanda_do_dia, dias_de_treino  # noqa: E402
 from roteirizacao.combinacoes import Regras, carregar_bloqueios  # noqa: E402
 from roteirizacao.historico import Historico, calcular_faixas, carregar_historico, normalizar_loja  # noqa: E402
 from roteirizacao.montagem import montar_dia  # noqa: E402
@@ -60,7 +60,16 @@ def main(argv=None) -> int:
 
     pasta = args.pasta if os.path.isabs(args.pasta) else os.path.join(RAIZ, args.pasta)
     todos = carregar_historico(pasta, os.path.join(RAIZ, "historico_cache.json")).dias
+    # Ordena por (mês, dia): não distingue anos, então uma virada de ano ordenaria janeiro antes de dezembro.
     datados = sorted((d for d in todos if data_do_arquivo(d.arquivo)), key=lambda d: data_do_arquivo(d.arquivo))
+    unicos: dict = {}
+    for d in datados:  # em ordem cronológica: o mais recente com a mesma assinatura vence
+        sig = assinatura_dia(d)
+        if sig in unicos:
+            print(f"[AVISO] Dias com conteúdo idêntico: {unicos[sig].arquivo.strip()} = {d.arquivo.strip()}")
+            del unicos[sig]
+        unicos[sig] = d
+    datados = sorted(unicos.values(), key=lambda d: data_do_arquivo(d.arquivo))
     alvos = datados[-args.ultimos:] if args.ultimos > 0 else []
     if not alvos:
         print("Nenhum dia com data reconhecível no histórico.")
@@ -72,7 +81,7 @@ def main(argv=None) -> int:
     print(f"{'arquivo':<28}{'%hoje':>7}{'real':>6}{'auto':>6}{'%iguais':>9}{'%<=1dif':>9}{'proib':>6}")
     linhas = []
     for dia in alvos:
-        treino = Historico([d for d in todos if d.arquivo != dia.arquivo])
+        treino = Historico(dias_de_treino(todos, dia))
         regras = Regras(treino, bloqueios, base, calcular_faixas(treino))
         res = montar_dia(demanda_do_dia(dia, base), regras)
         r = comparar(dia, res, treino, bloqueios, base_enderecos=base)
