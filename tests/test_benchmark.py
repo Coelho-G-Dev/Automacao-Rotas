@@ -68,3 +68,23 @@ def test_dias_de_treino_remove_alvo_e_gemeo():
         return DiaHistorico(nome, [CarroHistorico("CAPITAL", lojas, "TOCO")], {"CAPITAL": {"11": 1.0}}, {})
     alvo, gemeo, outro = d("a.xlsx", ("11", "502")), d("b.xlsx", ("11", "502")), d("c.xlsx", ("16", "19"))
     assert dias_de_treino([alvo, gemeo, outro], alvo) == [outro]
+
+
+def _script_benchmark():
+    import importlib.util
+    import os
+    caminho = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                           "scripts", "benchmark_historico.py")
+    spec = importlib.util.spec_from_file_location("benchmark_historico", caminho)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_script_ordena_dias_pela_data_com_ano_inferido():
+    import datetime
+    mod = _script_benchmark()
+    dias = [DiaHistorico(n, [], {}, {}) for n in
+            ("Rotas dia 02-01.xlsx", "Rotas dia 15-12.xlsx", "sem data.xlsx", "Rotas dia 30-11.xlsx")]
+    ordem = mod.ordenar_por_data(dias, hoje=datetime.date(2027, 1, 5))
+    assert [d.arquivo for d in ordem] == ["Rotas dia 30-11.xlsx", "Rotas dia 15-12.xlsx", "Rotas dia 02-01.xlsx"]

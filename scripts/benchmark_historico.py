@@ -1,8 +1,9 @@
 """Benchmark leave-one-out: para cada um dos N dias mais recentes do histórico, treina com
-os demais, monta as rotas e compara com o que o operador fez. Somente leitura."""
+os demais, monta as rotas e compara com o que o operador fez. Não altera planilhas; pode
+atualizar o cache historico_cache.json."""
 import argparse
+import datetime
 import os
-import re
 import sys
 import warnings
 
@@ -14,21 +15,19 @@ warnings.filterwarnings("ignore", message=".*Unknown extension.*")
 import pandas as pd  # noqa: E402
 
 from roteirizacao import config  # noqa: E402
-from roteirizacao.benchmark import assinatura_dia, comparar, demanda_do_dia, dias_de_treino  # noqa: E402
+from roteirizacao.benchmark import comparar, demanda_do_dia, dias_de_treino  # noqa: E402
 from roteirizacao.combinacoes import Regras, carregar_bloqueios  # noqa: E402
-from roteirizacao.historico import Historico, calcular_faixas, carregar_historico, normalizar_loja  # noqa: E402
+from roteirizacao.historico import (Historico, calcular_faixas, carregar_historico,  # noqa: E402
+                                    data_do_arquivo, normalizar_loja)
 from roteirizacao.montagem import montar_dia  # noqa: E402
 
-_RE_DATA = re.compile(r"(\d{1,2})[-_ ]+(\d{1,2})")
 
-
-def data_do_arquivo(nome: str):
-    """(mês, dia) extraído do nome 'Rotas dia DD-MM ...', ou None."""
-    m = _RE_DATA.search(nome)
-    if not m:
-        return None
-    dia, mes = int(m.group(1)), int(m.group(2))
-    return (mes, dia) if 1 <= mes <= 12 and 1 <= dia <= 31 else None
+def ordenar_por_data(dias: list, hoje: datetime.date | None = None) -> list:
+    """Dias com data no nome, em ordem cronológica (ano, mês, dia). O ano é inferido: meses
+    maiores que o mês de `hoje` são do ano anterior. Dias sem data reconhecível ficam de fora."""
+    hoje = hoje or datetime.date.today()
+    datados = [(data_do_arquivo(d.arquivo, hoje), d) for d in dias]
+    return [d for data, d in sorted((x for x in datados if x[0]), key=lambda x: (x[0], x[1].arquivo))]
 
 
 def ler_cadastro(caminho: str) -> dict:
@@ -59,17 +58,9 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
 
     pasta = args.pasta if os.path.isabs(args.pasta) else os.path.join(RAIZ, args.pasta)
+    # carregar_historico já deixa um dia por conteúdo (avisa os gêmeos e fica o mais recente)
     todos = carregar_historico(pasta, os.path.join(RAIZ, "historico_cache.json")).dias
-    # Ordena por (mês, dia): não distingue anos, então uma virada de ano ordenaria janeiro antes de dezembro.
-    datados = sorted((d for d in todos if data_do_arquivo(d.arquivo)), key=lambda d: data_do_arquivo(d.arquivo))
-    unicos: dict = {}
-    for d in datados:  # em ordem cronológica: o mais recente com a mesma assinatura vence
-        sig = assinatura_dia(d)
-        if sig in unicos:
-            print(f"[AVISO] Dias com conteúdo idêntico: {unicos[sig].arquivo.strip()} = {d.arquivo.strip()}")
-            del unicos[sig]
-        unicos[sig] = d
-    datados = sorted(unicos.values(), key=lambda d: data_do_arquivo(d.arquivo))
+    datados = ordenar_por_data(todos)
     alvos = datados[-args.ultimos:] if args.ultimos > 0 else []
     if not alvos:
         print("Nenhum dia com data reconhecível no histórico.")
